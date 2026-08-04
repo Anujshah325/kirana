@@ -1,0 +1,89 @@
+import base64
+import json
+import re
+from openai import AsyncOpenAI
+from app.core.config import settings
+
+# Single NVIDIA NIM client - OpenAI-compatible
+_client = AsyncOpenAI(
+    base_url="https://integrate.api.nvidia.com/v1",
+    api_key=settings.NVIDIA_API_KEY,
+)
+
+EXTRACTION_PROMPT = """Analyze this product package photo for a retail inventory catalog.
+Extract the brand name, product name, and net weight/volume if visible.
+Do not decline or respond with conversational text.
+Respond ONLY with a valid JSON object without any additional words or commentary:
+{"brand_name": "string or null", "product_name": "string", "net_weight": "string or null", "confidence": number}"""
+
+BANNER_EXTRACTION_PROMPT = """Analyze this photo of a physical shop banner, storefront signboard, or merchant business card in India.
+Extract the shop name, physical address or location, contact phone number, and GST number (GSTIN).
+Do not decline or apologize, extract whatever text and details are visible in the image attachment.
+Respond ONLY with a valid JSON object without any additional words, introduction, or commentary:
+{"shop_name": "string or null", "address": "string or null", "phone_number": "string or null", "gst_number": "string or null", "confidence": number}"""
+
+
+def _parse_json(text: str) -> dict:
+    """Robustly extract JSON from model output that may have surrounding text."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if match:
+        return json.loads(match.group(1))
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        return json.loads(match.group(0))
+    raise ValueError(f"No valid JSON found in model response: {text!r}")
+
+
+async def extract_product_label(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
+    """Module 2 - Proactive & Just-in-Time Cataloging: uses NVIDIA NIM
+    to read a product package photo into structured fields."""
+    image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+    response = await _client.chat.completions.create(
+        model=settings.NVIDIA_VISION_MODEL,
+        max_tokens=300,
+        temperature=0.1,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{image_b64}"}},
+                    {"type": "text", "text": EXTRACTION_PROMPT},
+                ],
+            }
+        ],
+    )
+    return _parse_json(response.choices[0].message.content)
+
+
+async def extract_shop_banner(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
+    """Module 1 Extension: uses NVIDIA NIM (meta/llama-3.2-11b-vision-instruct) to read a physical
+    shop banner photo into structured lead/prospect fields during field sales onboarding."""
+    image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+    response = await _client.chat.completions.create(
+        model=settings.NVIDIA_VISION_MODEL,
+        max_tokens=350,
+        temperature=0.1,
+        messages=[
+            {
+                "role": "system",
+                "content": "You are a multimodal AI vision analyst specialized in reading Indian store banners, signboards, and business cards into structured JSON data."
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{image_b64}"}},
+                    {"type": "text", "text": BANNER_EXTRACTION_PROMPT},
+                ],
+            }
+        ],
+    )
+    data = _parse_json(response.choices[0].message.content)
+    for key, val in data.items():
+        if isinstance(val, str) and val.strip().lower() in ("null", "none", "not visible", "n/a", ""):
+            data[key] = None
+    return data
+
