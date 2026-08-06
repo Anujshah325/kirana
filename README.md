@@ -1,149 +1,120 @@
 # Smart Local Commerce & Shadow Ledger — Backend
 
-FastAPI backend scaffold, structured so each of the 8 modules from the
-product plan maps to a clear set of files.
+FastAPI backend server and background job processor powering the Smart Local Commerce Seller platform, featuring state-of-the-art NVIDIA NIM AI integrations for instantaneous store onboarding, cataloging, speech recognition, and shadow ledger transaction parsing. Built on top of an asynchronous **MongoDB** document architecture using **Motor** and **Beanie ODM**.
 
 ## Project Structure
 
 ```
 smart-commerce-backend/
 ├── app/
-│   ├── main.py                    # FastAPI app entrypoint
-│   ├── core/                      # Cross-cutting infrastructure
-│   │   ├── config.py               # Settings (env vars)
-│   │   ├── database.py             # Async SQLAlchemy engine/session
-│   │   ├── security.py             # JWT + OTP generation
-│   │   ├── redis_client.py         # Redis connection (OTP cache, Celery broker)
-│   │   ├── exceptions.py           # Custom exception + handler
+│   ├── main.py                    # FastAPI application entrypoint with MongoDB lifespan initialization
+│   ├── core/                      # Cross-cutting infrastructure & configs
+│   │   ├── config.py              # Settings & environment variable mapping (MONGODB_URL, DATABASE_NAME)
+│   │   ├── database.py            # Async Motor MongoDB engine & Beanie Document initialization
+│   │   ├── security.py            # JWT tokens & cryptographic OTP generation
+│   │   ├── redis_client.py        # Redis connection management (OTP cache & worker queue)
+│   │   ├── exceptions.py          # Custom exception classes and HTTP handlers
 │   │   └── logging_config.py
 │   ├── api/
-│   │   ├── deps.py                 # get_db, get_current_user/seller/buyer
-│   │   └── v1/                     # One router file per module
-│   │       ├── router.py           # Aggregates all routers
-│   │       ├── auth.py             # Module 1 — OTP auth
-│   │       ├── users.py            # Module 1 — profiles
-│   │       ├── shops.py            # Module 1 — shop + QR
-│   │       ├── catalog.py          # Module 2 — AI cataloging
-│   │       ├── orders.py           # Module 4/5 — ordering + Bucket System
-│   │       ├── billing.py          # Module 5 — invoice + stock deduction
-│   │       ├── payments.py         # Module 6 — Razorpay + cash
-│   │       ├── ledger.py           # Module 6 — Sales/Expense Track
-│   │       ├── fallbacks.py        # Module 7 — voice log, bill OCR
-│   │       ├── shadow_ledger.py    # Module 7 — WhatsApp shadow ledger
-│   │       └── notifications.py    # Module 8 — WebSocket order push
-│   ├── models/                    # SQLAlchemy ORM (one file per entity)
-│   ├── schemas/                   # Pydantic request/response contracts
-│   ├── services/                  # Business logic + 3rd-party integrations
-│   │   ├── vision_ai_service.py    # NVIDIA NIM Vision — product label extraction
-│   │   ├── speech_service.py       # NVIDIA NIM Whisper STT + Llama 3.1 NLU
-│   │   ├── ocr_service.py          # NVIDIA NIM Vision — handwritten bill OCR
-│   │   ├── sms_service.py          # Fast2SMS Dev API — OTP delivery
-│   │   ├── payment_service.py      # Razorpay
-│   │   ├── whatsapp_service.py     # Meta Cloud API
-│   │   └── qr_service.py           # Signed QR token generation
-│   ├── workers/                   # Celery background jobs
-│   │   ├── whatsapp_tasks.py       # Async WhatsApp send
-│   │   └── reconciliation_tasks.py # Claims pending Shadow Ledger records
+│   │   ├── deps.py                # Dependency injection: current user/seller/buyer lookups via Beanie
+│   │   └── v1/                    # Module routers
+│   │       ├── router.py          # Aggregator for all v1 endpoints
+│   │       ├── prospects.py       # Instant AI Onboarding & Draft Preview mode (Signboard/Voice/QR)
+│   │       ├── auth.py            # OTP authentication & Prospect-to-User conversion
+│   │       ├── users.py           # User profiles & QR identification
+│   │       ├── shops.py           # Storefront management & Payment QR standees
+│   │       ├── catalog.py         # AI-powered product label scanning & inventory CRUD
+│   │       ├── orders.py          # Buyer ordering (Catalog / Text / Conversational Voice)
+│   │       ├── billing.py         # Atomic invoicing and inventory stock deduction
+│   │       ├── payments.py        # Razorpay webhooks & OTC cash payment logging
+│   │       ├── ledger.py          # Itemized revenue and sales tracking
+│   │       ├── fallbacks.py       # Voice-assisted cash logs & physical pad OCR bills
+│   │       ├── shadow_ledger.py   # Udhar/Credit tracking & WhatsApp verification loops
+│   │       └── notifications.py   # WebSocket order push notification handlers
+│   ├── models/                    # Beanie Document models (User, Shop, ShopProspect, Product, Order, etc.)
+│   ├── schemas/                   # Pydantic data validation and API schemas
+│   ├── services/                  # Core business logic & AI/external integrations
+│   │   ├── vision_ai_service.py   # NVIDIA NIM Vision — signboard banners & product packaging
+│   │   ├── speech_service.py      # NVIDIA NIM Whisper STT + Llama 3.1 NLU parsing
+│   │   ├── ocr_service.py         # NVIDIA NIM Vision — physical ledger pad bill OCR
+│   │   ├── storage_service.py     # Local media file storage & AWS S3 cloud persistence
+│   │   ├── sms_service.py         # Fast2SMS API — SMS OTP delivery (with dev-fallback)
+│   │   ├── payment_service.py     # Razorpay gateway integration
+│   │   ├── whatsapp_service.py    # Meta WhatsApp Cloud API — Shadow ledger invitations
+│   │   └── qr_service.py          # Cryptographic signed merchant QR tokens
+│   ├── workers/                   # Async Celery background worker queues
+│   │   ├── celery_app.py          # Celery configuration and module discovery
+│   │   ├── whatsapp_tasks.py      # Background WhatsApp notification delivery
+│   │   └── reconciliation_tasks.py# Automatically claims shadow transactions via MongoDB on OTP verify
 │   ├── websockets/
-│   │   └── order_socket.py         # Per-shop connection manager
+│   │   └── order_socket.py        # Real-time WebSocket connection manager per shop
 │   └── utils/
-├── alembic/                       # DB migrations
-├── tests/
-├── pyproject.toml                 # Dependencies managed by uv
+├── tests/                         # End-to-end pytest verification suite (with in-memory MongoMock)
+├── pyproject.toml                 # Package configuration managed by uv
 ├── uv.lock
 ├── .env.example
-├── Dockerfile
-└── docker-compose.yml
+└── README.md
 ```
 
-## Module → Code Mapping
+## AI & ML Integrations (Powered by NVIDIA NIM)
 
-| Plan Module | Backend Location |
-|---|---|
-| 1. Onboarding & Identity | `models/user.py`, `models/shop.py`, `api/v1/auth.py`, `api/v1/shops.py`, `services/qr_service.py` |
-| 2. AI-Powered Cataloging | `models/catalog.py`, `api/v1/catalog.py`, `services/vision_ai_service.py` |
-| 3. Buyer Ordering | `api/v1/orders.py` (place_order, place_voice_order), `services/speech_service.py` |
-| 4. Fulfillment & Billing | `api/v1/orders.py` (Bucket System), `api/v1/billing.py`, `services/billing_service.py` |
-| 5. Payments & Ledger | `api/v1/payments.py`, `api/v1/ledger.py`, `models/ledger.py` |
-| 6. Fallbacks (voice/OCR) | `api/v1/fallbacks.py`, `services/ocr_service.py` |
-| 7. WhatsApp Shadow Ledger | `models/shadow_ledger.py`, `api/v1/shadow_ledger.py`, `services/whatsapp_service.py`, `workers/reconciliation_tasks.py` |
-| 8. Real-time Notifications | `websockets/order_socket.py`, `api/v1/notifications.py` |
+The platform utilizes three specialized **NVIDIA NIM (NVIDIA Inference Microservices)** models sharing an OpenAI-compatible interface via a single API key:
 
-## Architecture Notes
+1. **Vision & OCR AI (`meta/llama-3.2-11b-vision-instruct`)**:
+   - **Store Signboard Scan**: Automatically reads storefront banners, posters, and visiting cards during initial onboarding (`POST /api/v1/prospects/scan-banner`) to instantly extract Shop Name, GSTIN, and Address.
+   - **Proactive Cataloging**: Scans photos of packaged goods and store shelves to extract brand names, quantities, and pricing for automated catalog entry.
+   - **Receipt & Pad OCR**: Parses handwritten physical billing pads into structured digital line items.
+2. **Speech-to-Text Transcription (`openai/whisper-large-v3`)**:
+   - **Voice Dictation Onboarding**: Transcribes spoken merchant store introductions (`POST /api/v1/prospects/scan-voice`). Highly optimized for Indian dialects and Hindi/English code-switching (Hinglish).
+   - **Voice Cash & Udhar Sales**: Transcribes conversational daily trade logging.
+3. **Natural Language Understanding & Parsing (`meta/llama-3.1-8b-instruct`)**:
+   - Converts colloquial transcribed text into strict Pydantic database schemas (extracting shop name, mobile numbers, items sold, and credit amounts).
 
-- **Layering**: routers (`api/v1/`) stay thin — they handle HTTP concerns
-  and call into `services/` for business logic. `services/` never imports
-  from `api/`, so logic stays testable and reusable (e.g. a future admin
-  tool or CLI can reuse the same service functions).
-- **Atomicity**: `billing_service.finalize_bill_and_deduct_stock` uses a
-  DB savepoint so bill calculation + stock deduction happen together —
-  this matters if two buyers order the last unit of something at once.
-- **Async throughout**: SQLAlchemy 2.0 async engine + `asyncpg`, matching
-  FastAPI's async request handling.
-- **Background jobs are separate from the request/response cycle**: the
-  WhatsApp send and Shadow Ledger reconciliation both run via Celery so
-  a slow external API call never blocks a user-facing request.
+## Key Architectural Features
 
-## What's real vs. what's a stub
+- **MongoDB Document Store & String UUIDs**: All core domain entities (`User`, `Shop`, `ShopProspect`, `Product`, `Order`, `Payment`, `LedgerEntry`, `PendingTransaction`) are structured as **Beanie Documents** backed by **Motor** asynchronous drivers. Document IDs remain stringified standard UUIDs (`uuid.uuid4()`), guaranteeing total backward compatibility with existing Progressive Web App (PWA) clients and offline caching logic without requiring hexadecimal object IDs.
+- **Embedded Document Design**: Child entities such as line items within customer transactions are embedded directly into parent order documents (`OrderItem` models inside `Order`), eliminating complex multi-table SQL joins and ensuring atomic document reads and writes.
+- **Instant Onboarding & Draft Preview Flow**: Merchants can create interactive draft storefronts (`ShopProspect`) using AI Voice or Signboard scanning without entering an OTP or logging in first. They can test adding real inventory items to their draft catalog; upon eventual OTP agreement and verification, all shop details, payment QR stickers, and created items transition atomically into their permanent verified account.
+- **Asynchronous Background Processing**: External API calls (WhatsApp Cloud API, SMS delivery, Shadow Ledger claims) are offloaded to asynchronous background worker processes so user-facing REST endpoints respond instantly.
 
-**Fully wired**: auth (OTP + JWT), shop/QR generation and scanning,
-catalog CRUD + AI extraction call, order placement (catalog/text/voice),
-the Bucket System, atomic billing + stock deduction, Razorpay order
-creation + webhook verification, cash payment marking, ledger read/write,
-Shadow Ledger staging + WhatsApp trigger + auto-reconciliation on OTP
-verify, WebSocket order push.
+## Setup & Execution (Native Execution — No Docker Required)
 
-**Configured Integrations & Providers**:
-- **AI & ML (NVIDIA NIM)**: Uses `meta/llama-3.2-11b-vision-instruct` for product package label extraction and handwritten pad bill OCR, `meta/llama-3.1-8b-instruct` for conversational NLU order/ledger parsing, and `openai/whisper-large-v3` for Hinglish speech-to-text audio transcription.
-- **SMS / OTP Delivery**: Integrated with Fast2SMS Dev API OTP route (with automatic fallback logging when running locally without keys).
-- **Push Notifications**: Firebase Cloud Messaging setup (`notification_service.py` stub ready for `firebase-admin`).
+This backend runs cleanly on standard servers (e.g., AWS EC2 Linux instances) or local workstations without requiring Docker containers, leveraging **`uv`** for lightning-fast Python dependency management and execution.
 
-## Setup & Execution (via uv)
+### 1. Prerequisites & Environment Setup
 
-This project relies on **`uv`** for lightning-fast Python virtual environment and dependency management.
+Ensure you have **MongoDB** (6.0+ recommended) and (optionally) Redis installed natively on your OS or server.
 
 ```bash
-cp .env.example .env   # Fill in your NVIDIA_API_KEY, Fast2SMS key, etc.
+cp .env.example .env   # Configure your MONGODB_URL, REDIS_URL, and NVIDIA_API_KEY
+```
 
-# 1. Sync and install all dependencies into .venv
+### 2. Install Dependencies via uv
+
+```bash
 uv sync
-
-# 2. Start local Postgres + Redis via Docker Compose
-docker compose up -d db redis
-
-# 3. Apply database schema migrations (Alembic)
-uv run python -m alembic upgrade head
-
-# 4. Start the FastAPI backend server
-uv run python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-# 5. Start the Celery worker (in a separate terminal window)
-uv run python -m celery -A app.workers.celery_app worker --loglevel=info --pool=solo
-
-# 6. Run automated test suite
-uv run pytest tests/ -v
 ```
 
-Or run everything, including the API and worker, via Docker:
+### 3. Run the Application Servers (In Terminal / Server Process Manager)
+
+*Note: Database collections and MongoDB indexes are initialized automatically by Beanie during application startup — no manual migration scripts are needed!*
+
+**Terminal 1 — Start the FastAPI Backend Server:**
+```bash
+uv run python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+**Terminal 2 — Start the Celery Background Worker:**
+```bash
+uv run python -m celery -A app.workers.celery_app worker --loglevel=info --pool=solo
+```
+
+### 4. Running Automated Verification Tests
+
+The pytest suite leverages an in-memory **MongoMock** driver (`mongomock-motor`), allowing the entire 100% test suite to execute in under 1 second without modifying real database files:
 
 ```bash
-docker-compose up --build
+uv run --extra dev pytest tests/ -v
 ```
 
-API docs are auto-generated at `http://localhost:8000/docs` (featuring interactive JWT Bearer authorization with an 'Authorize' padlock button enabled via `HTTPBearer`).
-
-## Before you build on this
-
-1. **WhatsApp compliance**: `services/whatsapp_service.py` assumes a
-   pre-approved Meta template (`shadow_ledger_invite`). Get this
-   reviewed with your WhatsApp BSP (Gupshup/Twilio/Interakt) before
-   relying on the Shadow Ledger as a growth loop — cold outbound to
-   non-opted-in numbers isn't allowed.
-2. **Dispute handling**: `mark_paid_cash` and the Bucket System's
-   `AVAILABLE`/`NOT_AVAILABLE` marking are both self-reported by the
-   seller with no buyer confirmation step. Decide on a dispute flow
-   before launch.
-3. **AI accuracy**: test `vision_ai_service.py` (label extraction) and
-   `speech_service.py` (Hinglish STT) against real store photos/audio
-   early — these are the two highest-uncertainty pieces of the whole
-   system.
+Interactive API documentation and testing UI are automatically available at **`http://localhost:8000/docs`**, featuring organized tags with **Prospects** (Onboarding) prioritized at the top of the interface and fully wired JWT Bearer authorization.

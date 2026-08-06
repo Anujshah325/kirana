@@ -1,5 +1,5 @@
-# Import every model here so Base.metadata is fully populated for
-# Alembic's autogenerate and for `Base.metadata.create_all()` in tests.
+# Export every Beanie document model here for clean application import
+# and registration in app/core/database.py and pytest fixtures.
 from app.models.user import User
 from app.models.shop import Shop
 from app.models.catalog import Product

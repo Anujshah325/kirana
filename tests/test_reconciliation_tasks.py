@@ -1,5 +1,4 @@
 import pytest
-from sqlalchemy import select
 from app.models.user import User
 
 
@@ -9,14 +8,6 @@ async def test_reconciliation_populates_expense_track_on_signup(client, seller_t
     proves the actual Shadow Ledger payoff: a transaction logged
     against an unregistered number retroactively appears once that
     person signs up."""
-    import app.workers.reconciliation_tasks as reconciliation_module
-    from tests.conftest import TestSessionLocal
-
-    # The task module hardcodes AsyncSessionLocal from the app's real
-    # settings.DATABASE_URL, bypassing the get_db override the test
-    # client uses — patch it to the test database for this test only.
-    monkeypatch.setattr(reconciliation_module, "AsyncSessionLocal", TestSessionLocal)
-
     await client.post(
         "/api/v1/shadow-ledger/log",
         json={"counterparty_phone": "+919000000053", "counterparty_name": "Someone", "amount": 300, "description": "Test purchase"},
@@ -24,8 +15,8 @@ async def test_reconciliation_populates_expense_track_on_signup(client, seller_t
     )
 
     await client.post("/api/v1/auth/otp/request", json={"phone_number": "+919000000053", "role": "buyer"})
-    result = await db_session.execute(select(User).where(User.phone_number == "+919000000053"))
-    new_user = result.scalar_one()
+    new_user = await User.find_one(User.phone_number == "+919000000053")
+    assert new_user is not None
 
     from app.workers.reconciliation_tasks import _reconcile
     await _reconcile("+919000000053", new_user.id)

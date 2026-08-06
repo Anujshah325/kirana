@@ -1,77 +1,57 @@
-# Environment & Secrets
-.env
-.env.*
-!.env.example
-!.env.sample
-*.pem
-*.key
-
-# Virtual Environments
-.venv/
-venv/
-env/
-ENV/
-*.bak
-
-# Python Bytecode & Cache
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+*.pyd
+*.pyo
 
-# Testing & Coverage
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-*.cover
-.hypothesis/
-.tox/
-.nox/
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
 
-# Type Checking & Linters
-.mypy_cache/
-.ruff_cache/
-.pytype/
-
-# Distribution & Build
-build/
+# Distribution / packaging
 dist/
+build/
 *.egg-info/
-.eggs/
 *.egg
-.wheels/
+.eggs/
 
-# Logs & Runtime
+# uv
+uv.lock
+
+# Environment variables — NEVER commit secrets
+.env
+.env.*
+!.env.example
+
+# Local media (served from S3 in production)
+media/
+
+# Logs
 *.log
 logs/
-celerybeat-schedule
-celerybeat.pid
-*.pid
 
-# Databases & Local Dumps
-*.db
-*.sqlite
-*.sqlite3
-*.sql
-dump.rdb
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
 
-# Media & Uploaded Files
-media/*
-!media/.gitkeep
-!media/**/*.gitkeep
-
-# IDEs & OS Files
-.idea/
+# IDEs
 .vscode/
+.idea/
 *.swp
 *.swo
-*~
+
+# OS
 .DS_Store
 Thumbs.db
 
-# AI & Tool Specific
-.gemini/
-.cursor/
-.aider*
+# Alembic (not used — project uses Beanie/MongoDB)
+alembic/
+
+# Docker
+docker-compose.override.yml

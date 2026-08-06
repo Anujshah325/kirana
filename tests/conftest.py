@@ -2,53 +2,41 @@ import asyncio
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from sqlalchemy import text
-from sqlalchemy.pool import NullPool
+from mongomock_motor import AsyncMongoMockClient
 import redis.asyncio as redis
 
 from app.main import app as fastapi_app
-from app.core.database import Base, get_db_session
+from app.core.database import init_db
 from app.core.config import settings
-from app.api.deps import get_db
-import app.models  # noqa: F401 -- registers every model on Base.metadata
+from app.models.user import User
+from app.models.shop import Shop
+from app.models.prospect import ShopProspect
+from app.models.catalog import Product
+from app.models.order import Order
+from app.models.payment import Payment
+from app.models.ledger import LedgerEntry
+from app.models.shadow_ledger import PendingTransaction
 
-TEST_DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/smart_commerce_test"
+mock_mongo = AsyncMongoMockClient()
+mock_db = mock_mongo["smart_commerce_test"]
+_orig_list_collection_names = mock_db.list_collection_names
 
-test_engine = create_async_engine(TEST_DATABASE_URL, future=True, poolclass=NullPool)
-TestSessionLocal = async_sessionmaker(bind=test_engine, expire_on_commit=False)
+
+async def _patched_list_collection_names(*args, **kwargs):
+    kwargs.pop("authorizedCollections", None)
+    kwargs.pop("nameOnly", None)
+    return await _orig_list_collection_names(*args, **kwargs)
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def _create_schema():
-    """Creates every table once for the whole test session, creating the DB first if missing."""
-    default_engine = create_async_engine("postgresql+asyncpg://postgres:postgres@localhost:5432/postgres", isolation_level="AUTOCOMMIT")
-    try:
-        async with default_engine.connect() as conn:
-            res = await conn.execute(text("SELECT 1 FROM pg_database WHERE datname='smart_commerce_test'"))
-            if not res.scalar():
-                await conn.execute(text("CREATE DATABASE smart_commerce_test"))
-    except Exception:
-        pass
-    finally:
-        await default_engine.dispose()
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
-    yield
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+mock_db.list_collection_names = _patched_list_collection_names
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def _clean_tables():
-    """Truncates every table before each test so tests don't leak
-    state into each other, without paying the cost of recreating the
-    schema every time."""
-    async with test_engine.begin() as conn:
-        table_names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
-        await conn.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
+async def _init_and_clean_db():
+    """Initializes Beanie with an in-memory MongoMock database and clears documents before each test."""
+    await init_db(mock_database=mock_db, force_reload=True)
+    for model in [User, Shop, ShopProspect, Product, Order, Payment, LedgerEntry, PendingTransaction]:
+        await model.delete_all()
     yield
 
 
@@ -82,27 +70,27 @@ mock_redis_instance = MockRedis()
 def mock_redis(monkeypatch):
     """Mocks Redis so integration tests run offline without a live Redis server."""
     import app.services.auth_service as auth_svc
+    from app.workers.reconciliation_tasks import claim_pending_transactions_task
+    from app.workers.whatsapp_tasks import send_shadow_invite_task
+
     monkeypatch.setattr(auth_svc, "redis_client", mock_redis_instance)
     monkeypatch.setattr(redis, "from_url", lambda *args, **kwargs: mock_redis_instance)
+    monkeypatch.setattr(claim_pending_transactions_task, "delay", lambda *args, **kwargs: None)
+    monkeypatch.setattr(send_shadow_invite_task, "delay", lambda *args, **kwargs: None)
     mock_redis_instance.store.clear()
 
 
 @pytest_asyncio.fixture
 async def db_session():
-    async with TestSessionLocal() as session:
-        yield session
+    """Deprecated fixture kept for interface compatibility."""
+    yield None
 
 
 @pytest_asyncio.fixture
-async def client(db_session):
-    async def _override_get_db():
-        yield db_session
-
-    fastapi_app.dependency_overrides[get_db] = _override_get_db
+async def client():
     transport = ASGITransport(app=fastapi_app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
-    fastapi_app.dependency_overrides.clear()
 
 
 async def register_and_login(client: AsyncClient, phone_number: str, role: str) -> str:

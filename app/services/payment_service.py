@@ -1,6 +1,5 @@
 from datetime import datetime
 import razorpay
-from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.payment import Payment, PaymentMethod, PaymentStatus
 from app.models.order import Order, OrderStatus
@@ -18,35 +17,35 @@ def create_razorpay_order(amount_rupees: float) -> dict:
     })
 
 
-async def record_income_for_payment(db: AsyncSession, payment: Payment) -> None:
+async def record_income_for_payment(db, payment: Payment) -> None:
     """Credits the seller's Sales Track. Call this the moment a payment
     actually completes (cash marked paid, or the Razorpay webhook
-    confirms online payment) — not when the invoice is sent, since a
-    sent invoice isn't necessarily a completed sale yet."""
-    order = await db.get(Order, payment.order_id)
+    confirms online payment)."""
+    order = await Order.find_one(Order.id == payment.order_id)
     if not order:
         return
-    shop = await db.get(Shop, order.shop_id)
+    shop = await Shop.find_one(Shop.id == order.shop_id)
     if not shop:
         return
     order.status = OrderStatus.PAID
-    db.add(LedgerEntry(
+    await order.save()
+
+    entry = LedgerEntry(
         user_id=shop.owner_id,
         order_id=order.id,
         type=LedgerType.INCOME,
         source=LedgerSource.ORDER,
         amount=payment.amount,
         description=f"Order #{str(order.id)[:8]}",
-    ))
-    await db.commit()
+    )
+    await entry.insert()
 
 
-async def mark_cash_paid(db: AsyncSession, payment: Payment) -> Payment:
+async def mark_cash_paid(db, payment: Payment) -> Payment:
     payment.method = PaymentMethod.CASH
     payment.status = PaymentStatus.PAID
     payment.paid_at = datetime.utcnow()
-    await db.commit()
-    await db.refresh(payment)
+    await payment.save()
     await record_income_for_payment(db, payment)
     return payment
 

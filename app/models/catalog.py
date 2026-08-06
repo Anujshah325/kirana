@@ -1,10 +1,8 @@
 import uuid
 import enum
 from datetime import datetime
-from sqlalchemy import String, Integer, Numeric, ForeignKey, DateTime, Enum as SAEnum
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from app.core.database import Base
+from pydantic import Field
+from beanie import Document
 
 
 class ProductStatus(str, enum.Enum):
@@ -12,26 +10,25 @@ class ProductStatus(str, enum.Enum):
     OUT_OF_STOCK = "out_of_stock"
 
 
-class Product(Base):
+class Product(Document):
     """Module 2: AI-Powered Cataloging. Populated either proactively
     (photo -> AI extraction -> seller confirms price/stock) or
     Just-in-Time while fulfilling an order. `status` flips to
-    OUT_OF_STOCK at zero stock but the row is never deleted, so buyers
-    still see the item with a badge instead of it disappearing."""
+    OUT_OF_STOCK at zero stock but the document is never deleted."""
 
-    __tablename__ = "products"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    shop_id: uuid.UUID | None = None
+    prospect_id: uuid.UUID | None = None
+    brand_name: str | None = None
+    product_name: str
+    net_weight: str | None = None
+    price: float
+    stock_quantity: int = 0
+    status: ProductStatus = ProductStatus.ACTIVE
+    image_url: str | None = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    shop_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("shops.id"), nullable=True, index=True)
-    prospect_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("shop_prospects.id"), nullable=True, index=True)
-    brand_name: Mapped[str | None] = mapped_column(String(120))
-    product_name: Mapped[str] = mapped_column(String(150), nullable=False)
-    net_weight: Mapped[str | None] = mapped_column(String(50))
-    price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
-    stock_quantity: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[ProductStatus] = mapped_column(SAEnum(ProductStatus), default=ProductStatus.ACTIVE)
-    image_url: Mapped[str | None] = mapped_column(String(500))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    shop = relationship("Shop")
+    class Settings:
+        name = "products"
+        indexes = ["shop_id", "prospect_id"]

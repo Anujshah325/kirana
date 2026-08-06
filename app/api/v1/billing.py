@@ -1,7 +1,6 @@
 import uuid
 from fastapi import APIRouter, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.api.deps import get_db, get_current_seller
+from app.api.deps import get_current_seller
 from app.models.user import User
 from app.models.payment import Payment, PaymentMethod, PaymentStatus
 from app.services.billing_service import finalize_bill_and_deduct_stock
@@ -12,18 +11,16 @@ router = APIRouter()
 
 
 @router.post("/{order_id}/send-invoice")
-async def send_invoice(order_id: uuid.UUID, seller: User = Depends(get_current_seller), db: AsyncSession = Depends(get_db)):
-    """Sends the final bill to the buyer and, in the same transaction,
-    deducts stock for every item marked Available."""
-    order = await get_owned_order(db, order_id, seller.id)
+async def send_invoice(order_id: uuid.UUID, seller: User = Depends(get_current_seller)):
+    """Sends the final bill to the buyer and deducts stock."""
+    order = await get_owned_order(None, order_id, seller.id)
 
-    total = await finalize_bill_and_deduct_stock(db, order)
+    total = await finalize_bill_and_deduct_stock(None, order)
 
     payment = Payment(order_id=order.id, amount=total, method=PaymentMethod.ONLINE, status=PaymentStatus.PENDING)
-    db.add(payment)
-    await db.commit()
+    await payment.insert()
 
-    buyer = await db.get(User, order.buyer_id)
+    buyer = await User.find_one(User.id == order.buyer_id)
     if buyer:
         await send_push_notification(
             device_token=buyer.device_token,

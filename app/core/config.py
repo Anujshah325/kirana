@@ -5,15 +5,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # App
-    APP_NAME: str = "Smart Local Commerce API"
+    APP_NAME: str = "Priceback"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
 
-    # Database
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/smart_commerce"
+    # Database (MongoDB)
+    MONGODB_URL: str = "mongodb://localhost:27017"
+    DATABASE_NAME: str = "smart_commerce"
 
-    # Redis
-    REDIS_URL: str = "redis://localhost:6379/0"
 
     # JWT
     JWT_SECRET_KEY: str = "change-me-in-production"
@@ -32,6 +31,12 @@ class Settings(BaseSettings):
 
     # SMS / OTP delivery (Fast2SMS Dev API)
     FAST2SMS_API_KEY: str = ""
+
+    # Email / OTP delivery via Gmail / SMTP
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
 
     # Push notifications (Firebase Cloud Messaging)
     FIREBASE_CREDENTIALS_PATH: str = ""

@@ -4,11 +4,19 @@ import re
 from openai import AsyncOpenAI
 from app.core.config import settings
 
-# Single NVIDIA NIM client - OpenAI-compatible
-_client = AsyncOpenAI(
-    base_url="https://integrate.api.nvidia.com/v1",
-    api_key=settings.NVIDIA_API_KEY,
-)
+# NVIDIA NIM client factory — created lazily so that settings.NVIDIA_API_KEY is
+# read at call time, not at module import time.
+_client: AsyncOpenAI | None = None
+
+
+def get_client() -> AsyncOpenAI:
+    global _client
+    if _client is None or _client.api_key != settings.NVIDIA_API_KEY:
+        _client = AsyncOpenAI(
+            base_url="https://integrate.api.nvidia.com/v1",
+            api_key=settings.NVIDIA_API_KEY,
+        )
+    return _client
 
 BILL_PROMPT = """This is a photo of a handwritten shop bill. Read the handwriting and
 extract each line item and the total.
@@ -41,7 +49,7 @@ async def parse_bill_image(image_bytes: bytes, media_type: str = "image/jpeg") -
     verification step in the /fallbacks/bill-ocr response is
     mandatory, not optional."""
     image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-    response = await _client.chat.completions.create(
+    response = await get_client().chat.completions.create(
         model=settings.NVIDIA_VISION_MODEL,
         max_tokens=800,
         messages=[

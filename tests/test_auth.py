@@ -1,15 +1,13 @@
 import pytest
+from app.models.user import User
 
 
 async def test_otp_request_creates_unverified_user(client, db_session):
-    from sqlalchemy import select
-    from app.models.user import User
-
     response = await client.post("/api/v1/auth/otp/request", json={"phone_number": "+919000000001", "role": "seller"})
     assert response.status_code == 200
 
-    result = await db_session.execute(select(User).where(User.phone_number == "+919000000001"))
-    user = result.scalar_one()
+    user = await User.find_one(User.phone_number == "+919000000001")
+    assert user is not None
     assert user.role.value == "seller"
     assert user.is_verified is False
 

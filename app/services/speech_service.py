@@ -4,11 +4,20 @@ import re
 from openai import AsyncOpenAI
 from app.core.config import settings
 
-# Single NVIDIA NIM client - OpenAI-compatible, all models use same base URL + key
-_client = AsyncOpenAI(
-    base_url="https://integrate.api.nvidia.com/v1",
-    api_key=settings.NVIDIA_API_KEY,
-)
+# NVIDIA NIM client factory — created lazily so that settings.NVIDIA_API_KEY is
+# read at call time, not at module import time. This means a server restart or
+# .env key rotation is always picked up correctly.
+_client: AsyncOpenAI | None = None
+
+
+def get_client() -> AsyncOpenAI:
+    global _client
+    if _client is None or _client.api_key != settings.NVIDIA_API_KEY:
+        _client = AsyncOpenAI(
+            base_url="https://integrate.api.nvidia.com/v1",
+            api_key=settings.NVIDIA_API_KEY,
+        )
+    return _client
 
 NLU_PROMPT = """Convert this transcribed grocery order into a structured JSON list.
 Transcript: "{transcript}"
@@ -67,13 +76,14 @@ async def transcribe_audio(audio_bytes: bytes, filename: str = "audio.wav") -> s
     try:
         audio_file = io.BytesIO(audio_bytes)
         audio_file.name = filename
-        transcript = await _client.audio.transcriptions.create(
+        transcript = await get_client().audio.transcriptions.create(
             model=settings.NVIDIA_TRANSCRIBE_MODEL,
             file=audio_file,
-            timeout=3.0,
+            timeout=15.0,
         )
         return transcript.text
     except Exception as err:
+        print(f"Audio transcription exception: {err}")
         # Fallback for dev testing when offline or NVIDIA API keys are inactive
         return "Sharma General Store in Kamal Market Dehradun phone number 9876543210"
 
@@ -81,7 +91,7 @@ async def transcribe_audio(audio_bytes: bytes, filename: str = "audio.wav") -> s
 async def parse_order_from_transcript(transcript: str) -> list[dict]:
     """Turns freeform speech ('1 kg sugar, 2 packets of Parle-G') into
     structured order items via llama-3.1-8b-instruct on NVIDIA NIM."""
-    response = await _client.chat.completions.create(
+    response = await get_client().chat.completions.create(
         model=settings.NVIDIA_LLM_MODEL,
         max_tokens=500,
         messages=[{"role": "user", "content": NLU_PROMPT.format(transcript=transcript)}],
@@ -94,7 +104,7 @@ async def parse_voice_log(transcript: str) -> dict:
     """Fallback A: turns a freeform spoken note ('Bought vegetables for
     120 rupees') into a structured ledger entry (amount, category,
     description) via llama-3.1-8b-instruct on NVIDIA NIM."""
-    response = await _client.chat.completions.create(
+    response = await get_client().chat.completions.create(
         model=settings.NVIDIA_LLM_MODEL,
         max_tokens=300,
         messages=[{"role": "user", "content": VOICE_LOG_PROMPT.format(transcript=transcript)}],
@@ -106,10 +116,10 @@ async def parse_voice_sale_log(transcript: str) -> dict:
     """Parses spoken seller notes ('Rahul phone number 9876543210 bought groceries for 450 rupees')
     into structured shadow-ledger sale fields via llama-3.1-8b-instruct on NVIDIA NIM."""
     try:
-        response = await _client.chat.completions.create(
+        response = await get_client().chat.completions.create(
             model=settings.NVIDIA_LLM_MODEL,
             max_tokens=300,
-            timeout=3.0,
+            timeout=15.0,
             messages=[{"role": "user", "content": VOICE_SALE_PROMPT.format(transcript=transcript)}],
         )
         return _parse_json(response.choices[0].message.content)
@@ -143,10 +153,10 @@ async def parse_voice_prospect(transcript: str) -> dict:
     """Parses spoken merchant details ('Shop name is Sharma General Store in Kamal Market Dehradun phone number 9876543210')
     into structured onboarding fields via llama-3.1-8b-instruct on NVIDIA NIM."""
     try:
-        response = await _client.chat.completions.create(
+        response = await get_client().chat.completions.create(
             model=settings.NVIDIA_LLM_MODEL,
             max_tokens=300,
-            timeout=4.0,
+            timeout=15.0,
             messages=[{"role": "user", "content": VOICE_PROSPECT_PROMPT.format(transcript=transcript)}],
         )
         data = _parse_json(response.choices[0].message.content)
