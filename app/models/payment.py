@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 import enum
 from datetime import datetime
@@ -26,7 +27,7 @@ class Payment(Document):
     status: PaymentStatus = PaymentStatus.PENDING
     gateway_txn_id: str | None = None
     paid_at: datetime | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "payments"

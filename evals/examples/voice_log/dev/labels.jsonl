@@ -1,0 +1,5 @@
+{"id": "ex-vl-01", "transcript": "I spent 120 rupees on vegetables", "amount": 120, "category": "groceries", "tags": ["synthetic", "text-only", "english"]}
+{"id": "ex-vl-02", "transcript": "sabzi pe 85 rupaye kharch kiye", "amount": 85, "category": "groceries", "tags": ["synthetic", "text-only", "hinglish"]}
+{"id": "ex-vl-03", "transcript": "auto ka kiraya do sau pachas rupaye", "amount": 250, "category": "transport", "tags": ["synthetic", "text-only", "hinglish", "hindi_numbers"]}
+{"id": "ex-vl-04", "transcript": "paid 1200 rupees electricity bill", "amount": 1200, "category": "utilities", "tags": ["synthetic", "text-only", "english"]}
+{"id": "ex-vl-05", "transcript": "doodh ke liye 60 rupaye", "amount": 60, "category": "groceries", "tags": ["synthetic", "text-only", "hinglish"]}

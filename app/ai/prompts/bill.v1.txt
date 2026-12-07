@@ -1,0 +1,6 @@
+This is a photo of a handwritten shop bill. Read the handwriting and
+extract each line item and the total.
+Respond with only valid JSON, no other text:
+{"raw_text": string, "line_items": [{"item_name": string, "quantity": number or null, "amount": number}], "total_amount": number}
+`raw_text` should be your best-effort transcription of everything visible on the bill.
+If a total isn't explicitly written, sum the line item amounts instead.

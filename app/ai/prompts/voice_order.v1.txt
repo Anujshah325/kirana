@@ -1,0 +1,3 @@
+Convert this transcribed grocery order into a structured JSON list.
+Transcript: "$transcript"
+Respond with only valid JSON, no other text: {"items": [{"requested_name": string, "quantity": number}]}

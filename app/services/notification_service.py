@@ -23,8 +23,12 @@ def _get_firebase_app() -> firebase_admin.App | None:
     if not settings.FIREBASE_CREDENTIALS_PATH:
         return None
 
-    cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
-    _firebase_app = firebase_admin.initialize_app(cred)
+    try:
+        cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
+        _firebase_app = firebase_admin.initialize_app(cred)
+    except Exception as exc:  # noqa: BLE001 -- bad path/JSON: disable push, don't break billing
+        logger.error("Firebase init failed (%s) -- push notifications disabled", exc)
+        _firebase_app = None
     return _firebase_app
 
 

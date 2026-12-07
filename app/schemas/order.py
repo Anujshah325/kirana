@@ -1,23 +1,21 @@
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from app.models.order import OrderStatus, OrderItemStatus, OrderSource
+
+MAX_ITEM_QUANTITY = 10_000
+MAX_ORDER_ITEMS = 100
 
 
 class OrderItemCreate(BaseModel):
-    requested_name: str
-    quantity: int = 1
+    requested_name: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(default=1, gt=0, le=MAX_ITEM_QUANTITY)
     product_id: uuid.UUID | None = None
 
 
 class OrderCreate(BaseModel):
     shop_id: uuid.UUID
     source: OrderSource = OrderSource.CATALOG
-    items: list[OrderItemCreate]
-
-
-class VoiceOrderCreate(BaseModel):
-    shop_id: uuid.UUID
-    audio_url: str  # pre-uploaded audio (S3 URL); swap for base64 if uploading inline
+    items: list[OrderItemCreate] = Field(min_length=1, max_length=MAX_ORDER_ITEMS)
 
 
 class OrderItemRead(BaseModel):
@@ -41,13 +39,15 @@ class OrderRead(BaseModel):
     source: OrderSource
     total_amount: float | None
     items: list[OrderItemRead]
+    transcript: str | None = None
+    ai_call_id: uuid.UUID | None = None
 
 
 class OrderItemStatusUpdate(BaseModel):
     """The Bucket System: seller marks each item as they physically
     pick it off the shelf."""
     status: OrderItemStatus
-    unit_price: float | None = None
+    unit_price: float | None = Field(default=None, ge=0)
     product_id: uuid.UUID | None = None
 
 

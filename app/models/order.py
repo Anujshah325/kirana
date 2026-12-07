@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 import enum
 from datetime import datetime
@@ -49,7 +50,10 @@ class Order(Document):
     buyer_name: str | None = None
     buyer_phone: str | None = None
     items: list[OrderItem] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    # Voice orders: what the speech model heard, and the AICall that parsed it.
+    transcript: str | None = None
+    ai_call_id: uuid.UUID | None = None
+    created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "orders"

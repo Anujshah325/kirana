@@ -1,15 +1,17 @@
-import random
-from datetime import datetime, timedelta
+import secrets
+from datetime import timedelta
 from jose import jwt, JWTError
 from app.core.config import settings
+from app.utils.time import utcnow
 
 
 def generate_otp() -> str:
-    return "".join(random.choices("0123456789", k=settings.OTP_LENGTH))
+    # `secrets`, not `random`: OTPs must not be predictable.
+    return "".join(secrets.choice("0123456789") for _ in range(settings.OTP_LENGTH))
 
 
 def create_access_token(subject: str, role: str) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
+    expire = utcnow() + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
     payload = {"sub": subject, "role": role, "exp": expire}
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 

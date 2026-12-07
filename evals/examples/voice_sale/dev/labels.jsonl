@@ -1,0 +1,4 @@
+{"id": "ex-vs-01", "transcript": "Rahul phone number 9876543210 bought groceries for 450 rupees", "phone": "9876543210", "name": "Rahul", "amount": 450, "tags": ["synthetic", "text-only", "english"]}
+{"id": "ex-vs-02", "transcript": "Vijay ne 2 packet milk liya 9123456780 amount 120 rupees", "phone": "9123456780", "name": "Vijay", "amount": 120, "tags": ["synthetic", "text-only", "hinglish"]}
+{"id": "ex-vs-03", "transcript": "sold biscuits to Anuj for 75 rupees", "phone": null, "name": "Anuj", "amount": 75, "tags": ["synthetic", "text-only", "english"]}
+{"id": "ex-vs-04", "transcript": "customer 9988776655 bought sugar and tea for 310", "phone": "9988776655", "name": null, "amount": 310, "tags": ["synthetic", "text-only", "english"]}

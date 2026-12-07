@@ -1,8 +1,12 @@
+import asyncio
+import io
 import os
 import uuid
-from datetime import datetime
+from fastapi import UploadFile
 from app.core.config import settings
+from app.core.exceptions import AppException
 from app.core.logging_config import get_logger
+from app.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -15,7 +19,7 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
-# S3 folder layout inside the `priceback-data` bucket
+# S3 folder layout inside the bucket
 #
 #   images/
 #       products/  YYYY/MM/DD/<uuid>.jpg   ← product catalog photos
@@ -24,6 +28,61 @@ except ImportError:
 #   audio/
 #                  YYYY/MM/DD/<uuid>.wav   ← voice order / voice-log clips
 # ---------------------------------------------------------------------------
+
+# Pillow format name -> (content type, file extension). Only these are
+# ever written to storage, so an upload can't smuggle in e.g. an .html
+# file that /media would then serve from the API's own origin.
+_IMAGE_FORMATS = {
+    "JPEG": ("image/jpeg", "jpg"),
+    "PNG": ("image/png", "png"),
+    "WEBP": ("image/webp", "webp"),
+}
+
+_AUDIO_TYPES = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "webm": "audio/webm",
+    "ogg": "audio/ogg",
+}
+
+
+async def _read_limited(upload: UploadFile, max_mb: int) -> bytes:
+    max_bytes = max_mb * 1024 * 1024
+    data = await upload.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise AppException(413, f"File is larger than the {max_mb} MB limit")
+    if not data:
+        raise AppException(400, "Uploaded file is empty")
+    return data
+
+
+async def read_image_upload(upload: UploadFile) -> tuple[bytes, str]:
+    """Reads an uploaded image, enforcing the size limit and checking the
+    bytes really are a JPEG/PNG/WebP (the client-declared content type is
+    not trusted). Returns (bytes, verified content type)."""
+    data = await _read_limited(upload, settings.MAX_IMAGE_UPLOAD_MB)
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as img:
+            fmt = img.format
+            img.verify()
+    except Exception:
+        raise AppException(415, "Unsupported or corrupt image. Use JPEG, PNG or WebP.")
+    if fmt not in _IMAGE_FORMATS:
+        raise AppException(415, "Unsupported image type. Use JPEG, PNG or WebP.")
+    return data, _IMAGE_FORMATS[fmt][0]
+
+
+async def read_audio_upload(upload: UploadFile) -> tuple[bytes, str]:
+    """Reads an uploaded audio clip with a size limit. Returns (bytes,
+    safe filename) — the filename's extension tells Whisper the format."""
+    data = await _read_limited(upload, settings.MAX_AUDIO_UPLOAD_MB)
+    name = upload.filename or "audio.wav"
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else "wav"
+    if ext not in _AUDIO_TYPES:
+        raise AppException(415, "Unsupported audio type. Use wav, mp3, m4a, webm or ogg.")
+    return data, f"audio.{ext}"
 
 
 def _is_s3_configured() -> bool:
@@ -43,11 +102,8 @@ def _s3_client():
     )
 
 
-def _s3_url(key: str) -> str:
-    return (
-        f"https://{settings.S3_BUCKET_NAME}"
-        f".s3.{settings.AWS_REGION}.amazonaws.com/{key}"
-    )
+def _s3_url_prefix() -> str:
+    return f"https://{settings.S3_BUCKET_NAME}.s3.{settings.AWS_REGION}.amazonaws.com/"
 
 
 def _local_fallback(key: str, data: bytes, label: str) -> str:
@@ -60,77 +116,45 @@ def _local_fallback(key: str, data: bytes, label: str) -> str:
     return f"{settings.MEDIA_URL_PREFIX}/{key}"
 
 
+async def _store(key: str, data: bytes, content_type: str, label: str) -> str:
+    if _is_s3_configured() and _boto3_available:
+        try:
+            # boto3 is blocking — keep it off the event loop.
+            await asyncio.to_thread(
+                _s3_client().put_object,
+                Bucket=settings.S3_BUCKET_NAME,
+                Key=key,
+                Body=data,
+                ContentType=content_type,
+            )
+            return _s3_url_prefix() + key
+        except (BotoCoreError, ClientError) as exc:
+            logger.error("S3 upload of %s failed, falling back to local storage: %s", label, exc)
+    return await asyncio.to_thread(_local_fallback, key, data, label)
+
+
+def _image_key(folder: str, content_type: str) -> str:
+    ext = next((e for ct, e in _IMAGE_FORMATS.values() if ct == content_type), "jpg")
+    return f"images/{folder}/{utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
+
+
 # ---------------------------------------------------------------------------
-# Image uploads
+# Image uploads — callers pass bytes/content type from read_image_upload()
 # ---------------------------------------------------------------------------
 
 async def upload_product_image(image_bytes: bytes, content_type: str = "image/jpeg") -> str:
-    """Stores a product photo and returns a publicly-reachable URL.
-
-    S3 key: ``images/products/YYYY/MM/DD/<uuid>.<ext>``
-    """
-    ext = "jpg" if "jpeg" in content_type else content_type.split("/")[-1]
-    key = f"images/products/{datetime.utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
-
-    if _is_s3_configured() and _boto3_available:
-        try:
-            _s3_client().put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=key,
-                Body=image_bytes,
-                ContentType=content_type,
-            )
-            return _s3_url(key)
-        except (BotoCoreError, ClientError) as exc:
-            logger.error("S3 upload failed, falling back to local storage: %s", exc)
-
-    return _local_fallback(key, image_bytes, "product image")
+    """S3 key: ``images/products/YYYY/MM/DD/<uuid>.<ext>``"""
+    return await _store(_image_key("products", content_type), image_bytes, content_type, "product image")
 
 
 async def upload_banner_image(image_bytes: bytes, content_type: str = "image/jpeg") -> str:
-    """Stores a merchant storefront banner and returns a publicly-reachable URL.
-
-    S3 key: ``images/banners/YYYY/MM/DD/<uuid>.<ext>``
-    """
-    ext = "jpg" if "jpeg" in content_type else content_type.split("/")[-1]
-    key = f"images/banners/{datetime.utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
-
-    if _is_s3_configured() and _boto3_available:
-        try:
-            _s3_client().put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=key,
-                Body=image_bytes,
-                ContentType=content_type,
-            )
-            return _s3_url(key)
-        except (BotoCoreError, ClientError) as exc:
-            logger.error("S3 upload failed, falling back to local storage: %s", exc)
-
-    return _local_fallback(key, image_bytes, "banner image")
+    """S3 key: ``images/banners/YYYY/MM/DD/<uuid>.<ext>``"""
+    return await _store(_image_key("banners", content_type), image_bytes, content_type, "banner image")
 
 
 async def upload_payment_qr_image(image_bytes: bytes, content_type: str = "image/jpeg") -> str:
-    """Stores a seller payment QR code sticker and returns a publicly-reachable URL.
-
-    S3 key: ``images/qrs/YYYY/MM/DD/<uuid>.<ext>``
-    """
-    ext = "jpg" if "jpeg" in content_type else content_type.split("/")[-1]
-    key = f"images/qrs/{datetime.utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
-
-    if _is_s3_configured() and _boto3_available:
-        try:
-            _s3_client().put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=key,
-                Body=image_bytes,
-                ContentType=content_type,
-            )
-            return _s3_url(key)
-        except (BotoCoreError, ClientError) as exc:
-            logger.error("S3 upload failed, falling back to local storage: %s", exc)
-
-    return _local_fallback(key, image_bytes, "payment QR image")
+    """S3 key: ``images/qrs/YYYY/MM/DD/<uuid>.<ext>``"""
+    return await _store(_image_key("qrs", content_type), image_bytes, content_type, "payment QR image")
 
 
 # ---------------------------------------------------------------------------
@@ -138,35 +162,9 @@ async def upload_payment_qr_image(image_bytes: bytes, content_type: str = "image
 # ---------------------------------------------------------------------------
 
 async def upload_audio(audio_bytes: bytes, filename: str = "audio.wav") -> str:
-    """Stores a voice clip before transcription and returns its URL.
-
-    The original file extension is preserved so the stored file can be
-    replayed or re-transcribed later.
-
-    S3 key: ``audio/YYYY/MM/DD/<uuid>.<ext>``
-    """
+    """S3 key: ``audio/YYYY/MM/DD/<uuid>.<ext>``"""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "wav"
-    content_type_map = {
-        "wav": "audio/wav",
-        "mp3": "audio/mpeg",
-        "m4a": "audio/mp4",
-        "webm": "audio/webm",
-        "ogg": "audio/ogg",
-    }
-    content_type = content_type_map.get(ext, "audio/octet-stream")
-    key = f"audio/{datetime.utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
-
-    if _is_s3_configured() and _boto3_available:
-        try:
-            _s3_client().put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=key,
-                Body=audio_bytes,
-                ContentType=content_type,
-            )
-            logger.info("Audio saved to S3: %s", key)
-            return _s3_url(key)
-        except (BotoCoreError, ClientError) as exc:
-            logger.error("S3 audio upload failed, falling back to local storage: %s", exc)
-
-    return _local_fallback(key, audio_bytes, "audio clip")
+    if ext not in _AUDIO_TYPES:
+        ext = "wav"
+    key = f"audio/{utcnow():%Y/%m/%d}/{uuid.uuid4()}.{ext}"
+    return await _store(key, audio_bytes, _AUDIO_TYPES[ext], "audio clip")

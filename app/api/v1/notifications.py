@@ -14,11 +14,15 @@ async def order_updates_socket(websocket: WebSocket, shop_id: uuid.UUID,
     """Seller's app holds this connection open to receive new orders in
     real time while working the counter, instead of polling."""
     payload = decode_access_token(token)
-    if not payload:
+    try:
+        user_id = uuid.UUID(str(payload.get("sub"))) if payload else None
+    except (ValueError, TypeError):
+        user_id = None
+    if user_id is None:
         await websocket.close(code=4401)
         return
 
-    user = await User.find_one(User.id == uuid.UUID(payload["sub"]))
+    user = await User.find_one(User.id == user_id)
     shop = await Shop.find_one(Shop.id == shop_id)
     if not user or not shop or shop.owner_id != user.id:
         await websocket.close(code=4403)
@@ -29,4 +33,6 @@ async def order_updates_socket(websocket: WebSocket, shop_id: uuid.UUID,
         while True:
             await websocket.receive_text()  # keep-alive ping from client
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(shop_id, websocket)

@@ -1,0 +1,5 @@
+Analyze this product package photo for a retail inventory catalog.
+Extract the brand name, product name, and net weight/volume if visible.
+Do not decline or respond with conversational text.
+Respond ONLY with a valid JSON object without any additional words or commentary:
+{"brand_name": "string or null", "product_name": "string", "net_weight": "string or null", "confidence": number}

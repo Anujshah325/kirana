@@ -30,11 +30,14 @@ def _send_email_sync(recipient: str, subject: str, html_body: str) -> bool:
 async def send_otp_email(email: str | None, otp: str, phone_number: str) -> bool:
     """Delivers the verification OTP via Gmail/SMTP email.
     
-    Dev fallback: if SMTP_USER or SMTP_PASSWORD isn't configured (e.g., local development),
-    or if email wasn't provided, this simply logs the OTP cleanly instead of failing,
-    allowing development and testing to progress without live email credentials.
+    Dev fallback (DEBUG=true only): if SMTP isn't configured, no email was
+    given, or delivery fails, the OTP is logged instead so local testing can
+    proceed. Outside DEBUG it is never logged — the call just fails.
     """
     if not settings.SMTP_USER or not settings.SMTP_PASSWORD or not email:
+        if not settings.DEBUG:
+            logger.error("Cannot send OTP email: SMTP not configured or no email for %s", phone_number)
+            return False
         logger.info(
             "Gmail/SMTP not configured (or no email provided) -- OTP for %s (phone: %s) is %s (dev fallback)",
             email or "unspecified-email", phone_number, otp,
@@ -62,8 +65,10 @@ async def send_otp_email(email: str | None, otp: str, phone_number: str) -> bool
 
     result = await asyncio.to_thread(_send_email_sync, email, subject, html_body)
     if not result:
-        # SMTP network failure (e.g. getaddrinfo failed, firewall, no internet on
-        # dev machine) — log the OTP to the server console so dev/testing can proceed.
+        if not settings.DEBUG:
+            return False
+        # DEBUG only: SMTP network failure on a dev machine — log the OTP so
+        # testing can proceed.
         logger.warning(
             "SMTP delivery failed to %s (phone: %s) — dev fallback: OTP is logged below.",
             email, phone_number,

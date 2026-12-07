@@ -1,9 +1,14 @@
 import uuid
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import Depends, APIRouter, HTTPException, UploadFile, File
+from app.ai import context as ai_context
+from app.core.rate_limit import ai_limit_per_ip
 from app.models.prospect import ShopProspect
 from app.schemas.prospect import ProspectRead, ProspectUpdate
 from app.services.vision_ai_service import extract_shop_banner
-from app.services.storage_service import upload_banner_image, upload_payment_qr_image
+from app.services.storage_service import (
+    read_audio_upload, read_image_upload, upload_banner_image, upload_payment_qr_image,
+)
+from app.utils.time import utcnow
 from app.services.speech_service import transcribe_audio, parse_voice_prospect
 
 router = APIRouter()
@@ -27,13 +32,12 @@ async def create_prospect(
     return prospect
 
 
-@router.post("/scan-banner", response_model=ProspectRead)
+@router.post("/scan-banner", response_model=ProspectRead, dependencies=[Depends(ai_limit_per_ip)])
 async def scan_banner(
     image: UploadFile = File(...),
 ):
     """Called before OTP login when field reps capture a store signboard or banner photo."""
-    content_type = image.content_type or "image/jpeg"
-    image_bytes = await image.read()
+    image_bytes, content_type = await read_image_upload(image)
 
     # Call NVIDIA NIM vision model to extract merchant details
     extracted = await extract_shop_banner(image_bytes, content_type)
@@ -48,16 +52,15 @@ async def scan_banner(
         status="DRAFT",
     )
     await prospect.insert()
-    return prospect
+    return ProspectRead.model_validate(prospect).model_copy(update={"ai_call_id": ai_context.last_call_id()})
 
 
-@router.post("/scan-voice", response_model=ProspectRead)
+@router.post("/scan-voice", response_model=ProspectRead, dependencies=[Depends(ai_limit_per_ip)])
 async def scan_voice(
     audio: UploadFile = File(...),
 ):
     """Called before OTP login when shopkeeper or sales agent dictates store details."""
-    audio_bytes = await audio.read()
-    filename = audio.filename or "recording.webm"
+    audio_bytes, filename = await read_audio_upload(audio)
     transcript = await transcribe_audio(audio_bytes, filename=filename)
     extracted = await parse_voice_prospect(transcript)
 
@@ -70,7 +73,7 @@ async def scan_voice(
         status="DRAFT",
     )
     await prospect.insert()
-    return prospect
+    return ProspectRead.model_validate(prospect).model_copy(update={"ai_call_id": ai_context.last_call_id()})
 
 
 @router.post("/{prospect_id}/upload-qr", response_model=ProspectRead)
@@ -82,10 +85,12 @@ async def upload_prospect_qr(
     prospect = await ShopProspect.find_one(ShopProspect.id == prospect_id)
     if not prospect:
         raise HTTPException(status_code=404, detail="Prospect not found")
-    content_type = image.content_type or "image/jpeg"
-    image_bytes = await image.read()
+    if prospect.status == "CONVERTED":
+        raise HTTPException(status_code=400, detail="This store is already set up; edit it from your shop profile")
+    image_bytes, content_type = await read_image_upload(image)
     qr_url = await upload_payment_qr_image(image_bytes, content_type)
     prospect.payment_qr_url = qr_url
+    prospect.updated_at = utcnow()
     await prospect.save()
     return prospect
 
@@ -107,9 +112,12 @@ async def update_prospect(
     prospect = await ShopProspect.find_one(ShopProspect.id == prospect_id)
     if not prospect:
         raise HTTPException(status_code=404, detail="Prospect not found")
+    if prospect.status == "CONVERTED":
+        # Unauthenticated endpoint: once claimed, the prospect is frozen.
+        raise HTTPException(status_code=400, detail="This store is already set up; edit it from your shop profile")
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(prospect, field, value)
-
+    prospect.updated_at = utcnow()
     await prospect.save()
     return prospect

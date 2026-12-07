@@ -1,0 +1,26 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Bind exclusively to localhost on port 8000 so only Nginx (on the host) can reach it
+      - "127.0.0.1:8000:8000"
+    env_file: .env
+    environment:
+      # Only Nginx on the host can reach this port (bound to 127.0.0.1), so
+      # the client IP it forwards can be trusted for per-IP rate limits.
+      # Nginx must pass it:  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      # Without that header every visitor counts as the same IP.
+      TRUST_PROXY_HEADERS: "true"
+    depends_on:
+      - db
+
+  db:
+    image: mongo:6.0-jammy
+    restart: unless-stopped
+    # Ports are intentionally removed so MongoDB is strictly locked inside Docker's internal network
+    volumes:
+      - mongodata:/data/db
+
+volumes:
+  mongodata:

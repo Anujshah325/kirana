@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 from datetime import datetime
 from pydantic import Field
@@ -17,7 +18,7 @@ class Shop(Document):
     banner_image_url: str | None = None
     payment_qr_url: str | None = None
     qr_token: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "shops"

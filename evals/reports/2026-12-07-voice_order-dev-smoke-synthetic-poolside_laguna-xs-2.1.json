@@ -1,0 +1,386 @@
+{
+ "feature": "voice_order",
+ "split": "dev",
+ "label": "smoke-synthetic-poolside_laguna-xs-2.1",
+ "when": "2026-12-07 09:35",
+ "code": "4ee8111 (+uncommitted changes)",
+ "versions": {
+  "speech_model": "openai/whisper-large-v3",
+  "text_model": "poolside/laguna-xs-2.1",
+  "prompt": "voice_order.v1",
+  "guided_json": false
+ },
+ "n": 10,
+ "failures": 0,
+ "summary": {
+  "exact_order": 0.4,
+  "item_precision": 1.0,
+  "item_recall": 1.0,
+  "item_f1": 1.0,
+  "quantity_accuracy_on_matched": 0.6842105263157895
+ },
+ "latency_ms": {
+  "p50": 565,
+  "p95": 4323
+ },
+ "samples": [
+  {
+   "id": "ex-vo-01",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 1082,
+   "output": {
+    "items": [
+     {
+      "requested_name": "Parle-G packet",
+      "quantity": 1
+     },
+     {
+      "requested_name": "cheeni",
+      "quantity": 1
+     }
+    ],
+    "transcript": "do packet Parle-G aur ek kilo cheeni"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: Parle-G x2; sugar x1\n     got: Parle-G packet x1; cheeni x1"
+   }
+  },
+  {
+   "id": "ex-vo-02",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 876,
+   "output": {
+    "items": [
+     {
+      "requested_name": "Maggi",
+      "quantity": 2
+     },
+     {
+      "requested_name": "milk",
+      "quantity": 1
+     }
+    ],
+    "transcript": "two packets of Maggi and one litre milk"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 1.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 2
+    },
+    "detail": "expected: Maggi x2; milk x1\n     got: Maggi x2; milk x1"
+   }
+  },
+  {
+   "id": "ex-vo-03",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 565,
+   "output": {
+    "items": [
+     {
+      "requested_name": "aloo",
+      "quantity": 3
+     },
+     {
+      "requested_name": "pyaaz",
+      "quantity": 2
+     }
+    ],
+    "transcript": "bhaiya teen kilo aloo aur do kilo pyaaz dena"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 1.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 2
+    },
+    "detail": "expected: potato x3; onion x2\n     got: aloo x3; pyaaz x2"
+   }
+  },
+  {
+   "id": "ex-vo-04",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 463,
+   "output": {
+    "items": [
+     {
+      "requested_name": "namak",
+      "quantity": 1
+     }
+    ],
+    "transcript": "ek packet namak chahiye"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 1.0
+    },
+    "counts": {
+     "tp": 1,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: salt x1\n     got: namak x1"
+   }
+  },
+  {
+   "id": "ex-vo-05",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish",
+    "hindi_numbers"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 484,
+   "output": {
+    "items": [
+     {
+      "requested_name": "chai patti",
+      "quantity": 5
+     },
+     {
+      "requested_name": "atta",
+      "quantity": 0.5
+     }
+    ],
+    "transcript": "paanch packet chai patti aur dedh kilo atta"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: tea x5; wheat flour x1.5\n     got: chai patti x5; atta x0.5"
+   }
+  },
+  {
+   "id": "ex-vo-06",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english",
+    "hindi_numbers"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 1533,
+   "output": {
+    "items": [
+     {
+      "requested_name": "paneer",
+      "quantity": 0.5
+     },
+     {
+      "requested_name": "eggs",
+      "quantity": 12
+     }
+    ],
+    "transcript": "half kilo paneer and a dozen eggs"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: paneer x0.5; eggs x1\n     got: paneer x0.5; eggs x12"
+   }
+  },
+  {
+   "id": "ex-vo-07",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 496,
+   "output": {
+    "items": [
+     {
+      "requested_name": "rice",
+      "quantity": 1
+     },
+     {
+      "requested_name": "sarson ka tel",
+      "quantity": 1
+     }
+    ],
+    "transcript": "do kilo rice aur ek litre sarson ka tel"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: rice x2; mustard oil x1\n     got: rice x1; sarson ka tel x1"
+   }
+  },
+  {
+   "id": "ex-vo-08",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 4323,
+   "output": {
+    "items": [
+     {
+      "requested_name": "teen toothpaste",
+      "quantity": 1
+     },
+     {
+      "requested_name": "shampoo",
+      "quantity": 2
+     }
+    ],
+    "transcript": "teen toothpaste aur do shampoo"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: toothpaste x3; shampoo x2\n     got: teen toothpaste x1; shampoo x2"
+   }
+  },
+  {
+   "id": "ex-vo-09",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hindi"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 617,
+   "output": {
+    "items": [
+     {
+      "requested_name": "चीनी",
+      "quantity": 0.5
+     },
+     {
+      "requested_name": "नमक",
+      "quantity": 1
+     }
+    ],
+    "transcript": "ढाई किलो चीनी और एक पैकेट नमक"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 0.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 1
+    },
+    "detail": "expected: sugar x2.5; salt x1\n     got: चीनी x0.5; नमक x1"
+   }
+  },
+  {
+   "id": "ex-vo-10",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 507,
+   "output": {
+    "items": [
+     {
+      "requested_name": "bread",
+      "quantity": 1
+     },
+     {
+      "requested_name": "butter",
+      "quantity": 1
+     }
+    ],
+    "transcript": "ek bread aur ek butter"
+   },
+   "score": {
+    "metrics": {
+     "exact_order": 1.0
+    },
+    "counts": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "qty_ok": 2
+    },
+    "detail": "expected: bread x1; butter x1\n     got: bread x1; butter x1"
+   }
+  }
+ ]
+}

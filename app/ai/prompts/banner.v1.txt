@@ -1,0 +1,5 @@
+Analyze this photo of a physical shop banner, storefront signboard, or merchant business card in India.
+Extract the shop name, physical address or location, contact phone number, and GST number (GSTIN).
+Do not decline or apologize, extract whatever text and details are visible in the image attachment.
+Respond ONLY with a valid JSON object without any additional words, introduction, or commentary:
+{"shop_name": "string or null", "address": "string or null", "phone_number": "string or null", "gst_number": "string or null", "confidence": number}

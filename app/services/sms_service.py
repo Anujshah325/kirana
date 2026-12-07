@@ -10,13 +10,15 @@ async def send_otp_sms(phone_number: str, otp: str) -> bool:
     No DLT registration is required for the OTP route, making it
     perfect for testing and early-stage development.
 
-    Dev fallback: if FAST2SMS_API_KEY isn't set (e.g. local development),
-    this just logs the OTP instead of failing outright, so the rest of
-    the auth flow keeps working.
+    Dev fallback (DEBUG=true only): if FAST2SMS_API_KEY isn't set, the
+    OTP is logged instead of sent. Outside DEBUG the call fails.
     Swap this for MSG91 or another provider by replacing the body of
     this function only — nothing else in the app needs to change.
     """
     if not settings.FAST2SMS_API_KEY:
+        if not settings.DEBUG:
+            logger.error("Cannot send OTP SMS to %s: FAST2SMS_API_KEY not configured", phone_number)
+            return False
         logger.info(
             "Fast2SMS not configured -- OTP for %s is %s (dev fallback, not actually sent via SMS)",
             phone_number, otp,

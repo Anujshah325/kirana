@@ -1,0 +1,8 @@
+Extract store onboarding details from this spoken speech note by a shopkeeper or field agent in India.
+Text: "$transcript"
+Respond with only valid JSON, no other text: {"shop_name": string or null, "address": string or null, "phone_number": string or null, "gst_number": string or null}
+Rules:
+- `shop_name`: store name mentioned (e.g. "Sharma General Store", "Gupta Sweets", "Subhash & Co."). If not clear, set to null.
+- `address`: location, street, city or market mentioned (e.g. "16 Kamal Market Dehradun"). If not clear, set to null.
+- `phone_number`: phone or mobile number mentioned (e.g., "9876543210"). If not clear, set to null.
+- `gst_number`: any GSTIN mentioned (e.g. "27XXXXX0000X1ZX"). If not mentioned, set to null.

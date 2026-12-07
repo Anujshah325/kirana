@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 import enum
 from datetime import datetime
@@ -24,7 +25,7 @@ class PendingTransaction(Document):
     status: ShadowStatus = ShadowStatus.PENDING_UNCLAIMED
     claimed_by_user_id: uuid.UUID | None = None
     claimed_at: datetime | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "pending_transactions"

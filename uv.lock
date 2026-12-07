@@ -1305,6 +1305,7 @@ source = { editable = "." }
 dependencies = [
     { name = "beanie" },
     { name = "boto3" },
+    { name = "certifi" },
     { name = "fastapi" },
     { name = "firebase-admin" },
     { name = "httpx" },
@@ -1334,6 +1335,7 @@ dev = [
 requires-dist = [
     { name = "beanie", specifier = ">=1.26.0" },
     { name = "boto3", specifier = ">=1.35.36" },
+    { name = "certifi", specifier = ">=2024.2.2" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "firebase-admin", specifier = ">=6.5.0" },
     { name = "httpx", specifier = ">=0.27.2" },

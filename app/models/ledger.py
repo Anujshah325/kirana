@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 import enum
 from datetime import datetime
@@ -32,8 +33,8 @@ class LedgerEntry(Document):
     description: str | None = None
     counterparty_name: str | None = None
     counterparty_phone: str | None = None
-    transaction_date: datetime = Field(default_factory=datetime.utcnow)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    transaction_date: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "ledger_entries"

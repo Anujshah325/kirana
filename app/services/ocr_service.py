@@ -1,65 +1,57 @@
 import base64
-import json
-import re
-from openai import AsyncOpenAI
+
+from app.ai import schemas
+from app.ai.prompts import load_prompt
+from app.ai.structured import bytes_ref, complete_json
 from app.core.config import settings
+from app.core.logging_config import get_logger
 
-# NVIDIA NIM client factory — created lazily so that settings.NVIDIA_API_KEY is
-# read at call time, not at module import time.
-_client: AsyncOpenAI | None = None
-
-
-def get_client() -> AsyncOpenAI:
-    global _client
-    if _client is None or _client.api_key != settings.NVIDIA_API_KEY:
-        _client = AsyncOpenAI(
-            base_url="https://integrate.api.nvidia.com/v1",
-            api_key=settings.NVIDIA_API_KEY,
-        )
-    return _client
-
-BILL_PROMPT = """This is a photo of a handwritten shop bill. Read the handwriting and
-extract each line item and the total.
-Respond with only valid JSON, no other text:
-{"raw_text": string, "line_items": [{"item_name": string, "quantity": number or null, "amount": number}], "total_amount": number}
-`raw_text` should be your best-effort transcription of everything visible on the bill.
-If a total isn't explicitly written, sum the line item amounts instead."""
-
-
-def _parse_json(text: str) -> dict:
-    """Robustly extract JSON from model output that may have surrounding text."""
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
-    if match:
-        return json.loads(match.group(1))
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        return json.loads(match.group(0))
-    raise ValueError(f"No valid JSON found in model response: {text!r}")
+logger = get_logger(__name__)
 
 
 async def parse_bill_image(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
     """Fallback B: reads a photo of a handwritten pad bill and structures
-    it into line items + a total using PaliGemma vision on NVIDIA NIM.
+    it into line items + a total using the vision model on NVIDIA NIM.
 
     Messy handwriting will still produce errors, so the buyer-
     verification step in the /fallbacks/bill-ocr response is
     mandatory, not optional."""
+    prompt = load_prompt("bill")
     image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-    response = await get_client().chat.completions.create(
+    result = await complete_json(
+        feature="bill_ocr",
+        prompt=prompt,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt.text},
+                {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{image_b64}"}},
+            ],
+        }],
+        schema=schemas.BillOut,
         model=settings.NVIDIA_VISION_MODEL,
         max_tokens=800,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": BILL_PROMPT},
-                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{image_b64}"}},
-                ],
-            }
-        ],
+        timeout=30.0,
+        fail_message="Couldn't read the bill right now — please try again",
+        input_ref=bytes_ref(image_bytes, media_type=media_type),
     )
-    return _parse_json(response.choices[0].message.content)
+    data = result.model_dump()
+
+    line_items = []
+    for item in data.get("line_items") or []:
+        if not isinstance(item, dict) or not item.get("item_name"):
+            continue
+        try:
+            amount = float(item.get("amount") or 0)
+            qty = item.get("quantity")
+            qty = float(qty) if qty is not None else None
+        except (TypeError, ValueError):
+            continue
+        line_items.append({"item_name": str(item["item_name"]), "quantity": qty, "amount": amount})
+    try:
+        total = float(data.get("total_amount") or 0)
+    except (TypeError, ValueError):
+        total = 0.0
+    if not total:
+        total = sum(i["amount"] for i in line_items)
+    return {"line_items": line_items, "total_amount": total, "raw_text": str(data.get("raw_text") or "")}

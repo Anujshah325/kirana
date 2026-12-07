@@ -1,16 +1,18 @@
 import uuid
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ProspectUpdate(BaseModel):
-    shop_name: str | None = None
-    address: str | None = None
-    phone_number: str | None = None
-    gst_number: str | None = None
+    shop_name: str | None = Field(default=None, max_length=200)
+    address: str | None = Field(default=None, max_length=500)
+    phone_number: str | None = Field(default=None, max_length=20)
+    gst_number: str | None = Field(default=None, max_length=20)
     payment_qr_url: str | None = None
-    notes: str | None = None
-    status: str | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    # CONVERTED is set only by POST /shops when the prospect is claimed.
+    status: Literal["DRAFT", "PITCHED"] | None = None
 
 
 class ProspectRead(BaseModel):
@@ -26,3 +28,5 @@ class ProspectRead(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    # Set on the scan-banner / scan-voice responses (the AICall that read it).
+    ai_call_id: uuid.UUID | None = None

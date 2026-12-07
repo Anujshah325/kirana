@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 import enum
 from datetime import datetime
@@ -26,8 +27,8 @@ class Product(Document):
     stock_quantity: int = 0
     status: ProductStatus = ProductStatus.ACTIVE
     image_url: str | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "products"

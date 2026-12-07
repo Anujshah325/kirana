@@ -3,6 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.deps import get_current_seller
 from app.models.user import User
 from app.models.shop import Shop
+from app.models.prospect import ShopProspect
+from app.models.catalog import Product
+from beanie.operators import Set
+from app.utils.time import utcnow
 from app.schemas.shop import ShopCreate, ShopUpdate, ShopRead, ShopQRResponse
 from app.services.qr_service import generate_qr_token, generate_qr_image_base64, decode_qr_token
 from app.services.authorization import get_owned_shop
@@ -29,18 +33,27 @@ async def create_shop(payload: ShopCreate, seller: User = Depends(get_current_se
     shop_data = payload.model_dump(exclude_unset=True)
     prospect_id = shop_data.pop("prospect_id", None)
     
+    prospect = None
     if prospect_id:
-        from app.models.prospect import ShopProspect
         prospect = await ShopProspect.find_one(ShopProspect.id == prospect_id)
-        if prospect:
-            prospect.status = "CONVERTED"
-            if not shop_data.get("banner_image_url") and prospect.banner_image_url:
-                shop_data["banner_image_url"] = prospect.banner_image_url
-            if not shop_data.get("gst_number") and prospect.gst_number:
-                shop_data["gst_number"] = prospect.gst_number
-            if not shop_data.get("payment_qr_url") and prospect.payment_qr_url:
-                shop_data["payment_qr_url"] = prospect.payment_qr_url
-            await prospect.save()
+
+    if prospect is None:
+        prospect_id = None  # stale/unknown draft id: just create a plain shop
+    else:
+        # Claim it atomically: only a not-yet-converted prospect can become
+        # a shop, so two sellers can't both take over the same draft
+        # store (and its products).
+        claimed = await ShopProspect.find_one(
+            ShopProspect.id == prospect_id, ShopProspect.status != "CONVERTED"
+        ).update(Set({ShopProspect.status: "CONVERTED", ShopProspect.updated_at: utcnow()}))
+        if not getattr(claimed, "modified_count", 0):
+            raise HTTPException(status_code=400, detail="This store has already been claimed")
+        if not shop_data.get("banner_image_url") and prospect.banner_image_url:
+            shop_data["banner_image_url"] = prospect.banner_image_url
+        if not shop_data.get("gst_number") and prospect.gst_number:
+            shop_data["gst_number"] = prospect.gst_number
+        if not shop_data.get("payment_qr_url") and prospect.payment_qr_url:
+            shop_data["payment_qr_url"] = prospect.payment_qr_url
 
     shop_id = uuid.uuid4()
     shop = Shop(id=shop_id, owner_id=seller.id, qr_token=generate_qr_token(shop_id, "shop"), **shop_data)
@@ -48,11 +61,11 @@ async def create_shop(payload: ShopCreate, seller: User = Depends(get_current_se
 
     # Migrate draft preview products created under this prospect to the newly active shop
     if prospect_id:
-        from app.models.catalog import Product
         products = await Product.find(Product.prospect_id == prospect_id).to_list()
         for prod in products:
             prod.shop_id = shop.id
             prod.prospect_id = None
+            prod.updated_at = utcnow()
             await prod.save()
 
     return shop

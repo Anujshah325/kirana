@@ -1,3 +1,4 @@
+import uuid
 from pydantic import BaseModel
 
 
@@ -7,6 +8,7 @@ class VoiceLogResponse(BaseModel):
     category: str
     description: str
     confidence: float
+    ai_call_id: uuid.UUID | None = None
 
 
 class BillOCRLineItem(BaseModel):
@@ -21,3 +23,4 @@ class BillOCRResponse(BaseModel):
     line_items: list[BillOCRLineItem]
     total_amount: float
     raw_text: str
+    ai_call_id: uuid.UUID | None = None

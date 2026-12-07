@@ -19,8 +19,6 @@ build/
 *.egg
 .eggs/
 
-# uv
-uv.lock
 
 # Environment variables — NEVER commit secrets
 .env
@@ -55,3 +53,8 @@ alembic/
 
 # Docker
 docker-compose.override.yml
+
+# AI evaluation: real voices and photos (personal data) and cached model outputs.
+# Reports (numbers only) and the synthetic examples ARE committed.
+evals/data/
+evals/.cache/

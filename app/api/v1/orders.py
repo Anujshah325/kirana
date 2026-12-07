@@ -1,16 +1,19 @@
+import re
 import uuid
-import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from app.ai import context as ai_context
+from app.core.rate_limit import ai_limit_per_user
 from app.api.deps import get_current_user, get_current_buyer, get_current_seller
 from app.models.user import User
 from app.models.shop import Shop
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderSource
 from app.schemas.order import (
-    OrderCreate, OrderRead, VoiceOrderCreate, OrderItemStatusUpdate,
+    OrderCreate, OrderRead, OrderItemStatusUpdate,
     OrderItemRead, OrderListResponse,
 )
 from app.services.order_service import create_order, mark_item_status
 from app.services.speech_service import transcribe_audio, parse_order_from_transcript
+from app.services.storage_service import read_audio_upload
 from app.services.authorization import get_owned_shop, get_owned_order
 from app.websockets.order_socket import manager
 
@@ -26,16 +29,39 @@ async def place_order(payload: OrderCreate, buyer: User = Depends(get_current_bu
     return order
 
 
-@router.post("/voice", response_model=OrderRead)
-async def place_voice_order(payload: VoiceOrderCreate, buyer: User = Depends(get_current_buyer)):
-    """Voice Ordering: audio -> STT -> structured items -> order."""
-    async with httpx.AsyncClient() as client:
-        audio_bytes = (await client.get(payload.audio_url)).content
-    transcript = await transcribe_audio(audio_bytes)
+@router.post("/voice", response_model=OrderRead, dependencies=[Depends(ai_limit_per_user)])
+async def place_voice_order(
+    shop_id: uuid.UUID = Form(...),
+    audio: UploadFile = File(...),
+    buyer: User = Depends(get_current_buyer),
+):
+    """Voice Ordering: audio upload -> STT -> structured items -> order.
+
+    Takes the recording as a multipart upload (like the other voice
+    endpoints). It used to take an `audio_url` and download it
+    server-side, which let any buyer make the server fetch arbitrary
+    URLs, including internal network addresses."""
+    audio_bytes, filename = await read_audio_upload(audio)
+    transcript = await transcribe_audio(audio_bytes, filename=filename)
     parsed_items = await parse_order_from_transcript(transcript)
-    order = await create_order(None, buyer.id, payload.shop_id, parsed_items, "voice")
-    await manager.push_new_order(payload.shop_id, {"event": "new_order", "order_id": str(order.id)})
+    order = await create_order(None, buyer.id, shop_id, parsed_items, OrderSource.VOICE,
+                               transcript=transcript, ai_call_id=ai_context.last_call_id())
+    await manager.push_new_order(shop_id, {"event": "new_order", "order_id": str(order.id)})
     return order
+
+
+@router.get("/mine", response_model=OrderListResponse)
+async def list_my_orders(status: OrderStatus | None = None, limit: int = 20, offset: int = 0,
+                         buyer: User = Depends(get_current_buyer)):
+    """Buyer's own order history, newest first. (Declared before
+    /{order_id} so "mine" isn't parsed as an order id.)"""
+    limit = min(max(limit, 1), 100)
+    offset = max(offset, 0)
+    criteria = {"buyer_id": buyer.id}
+    if status:
+        criteria["status"] = status
+    rows = await Order.find(criteria).sort("-created_at").skip(offset).limit(limit + 1).to_list()
+    return OrderListResponse(items=rows[:limit], has_more=len(rows) > limit)
 
 
 @router.get("/shops/{shop_id}", response_model=OrderListResponse)
@@ -45,14 +71,16 @@ async def list_shop_orders(shop_id: uuid.UUID, status: OrderStatus | None = None
     """Seller's incoming-orders feed."""
     await get_owned_shop(None, shop_id, seller.id)
     limit = min(max(limit, 1), 100)
+    offset = max(offset, 0)
 
     criteria = {"shop_id": shop_id}
     if status:
         criteria["status"] = status
     if q:
+        pattern = re.escape(q[:100])  # user text is a literal search, not a regex
         criteria["$or"] = [
-            {"buyer_name": {"$regex": q, "$options": "i"}},
-            {"buyer_phone": {"$regex": q, "$options": "i"}},
+            {"buyer_name": {"$regex": pattern, "$options": "i"}},
+            {"buyer_phone": {"$regex": pattern, "$options": "i"}},
         ]
 
     rows = await Order.find(criteria).sort("-created_at").skip(offset).limit(limit + 1).to_list()
@@ -81,10 +109,7 @@ async def update_order_item(order_id: uuid.UUID, item_id: uuid.UUID, payload: Or
                              seller: User = Depends(get_current_seller)):
     """The Bucket System: seller marks each requested item Available or Not Available."""
     order = await get_owned_order(None, order_id, seller.id)
-    order_item = next((i for i in order.items if i.id == item_id), None)
-    if not order_item:
-        raise HTTPException(status_code=404, detail="Order item not found")
-    return await mark_item_status(None, order_item, payload.status, payload.unit_price, payload.product_id)
+    return await mark_item_status(None, order, item_id, payload.status, payload.unit_price, payload.product_id)
 
 
 @router.post("/{order_id}/cancel", response_model=OrderRead)

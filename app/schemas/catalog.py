@@ -1,6 +1,9 @@
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from app.models.catalog import ProductStatus
+
+MAX_STOCK = 1_000_000
+MAX_PRICE = 10_000_000
 
 
 class ExtractedLabel(BaseModel):
@@ -10,20 +13,21 @@ class ExtractedLabel(BaseModel):
     net_weight: str | None = None
     confidence: float
     image_url: str | None = None
+    ai_call_id: uuid.UUID | None = None
 
 
 class ProductCreate(BaseModel):
-    brand_name: str | None = None
-    product_name: str
-    net_weight: str | None = None
-    price: float
-    stock_quantity: int = 0
+    brand_name: str | None = Field(default=None, max_length=200)
+    product_name: str = Field(min_length=1, max_length=200)
+    net_weight: str | None = Field(default=None, max_length=100)
+    price: float = Field(ge=0, le=MAX_PRICE)
+    stock_quantity: int = Field(default=0, ge=0, le=MAX_STOCK)
     image_url: str | None = None
 
 
 class ProductUpdate(BaseModel):
-    price: float | None = None
-    stock_quantity: int | None = None
+    price: float | None = Field(default=None, ge=0, le=MAX_PRICE)
+    stock_quantity: int | None = Field(default=None, ge=0, le=MAX_STOCK)
 
 
 class ProductRead(BaseModel):

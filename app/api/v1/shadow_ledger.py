@@ -1,6 +1,8 @@
 import re
 import uuid
-from fastapi import APIRouter, Depends, UploadFile, File, Form
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form
+from app.ai import context as ai_context
+from app.core.rate_limit import ai_limit_per_user
 from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.shop import Shop
@@ -9,7 +11,10 @@ from app.models.shadow_ledger import PendingTransaction, ShadowStatus
 from app.models.ledger import LedgerEntry, LedgerType, LedgerSource
 from app.schemas.shadow_ledger import PendingTransactionCreate, LogTransactionResponse
 from app.workers.whatsapp_tasks import send_shadow_invite_task
+from app.services.whatsapp_service import is_whatsapp_configured
 from app.services.speech_service import transcribe_audio, parse_voice_sale_log
+from app.services.storage_service import read_audio_upload
+from app.services.inventory_service import deduct_stock
 
 router = APIRouter()
 
@@ -43,9 +48,30 @@ def match_products_in_text(text: str | None, products: list[Product]) -> list[di
     return matched
 
 
+def _collect_deductions(items) -> dict[uuid.UUID, int]:
+    """Merges explicit deduct_items (validated DeductItem models) or
+    auto-matched dicts into {product_id: positive int quantity}."""
+    totals: dict[uuid.UUID, int] = {}
+    for item in items or []:
+        pid = item.product_id if hasattr(item, "product_id") else item.get("product_id")
+        qty = item.quantity if hasattr(item, "quantity") else item.get("quantity", 1)
+        try:
+            pid = pid if isinstance(pid, uuid.UUID) else uuid.UUID(str(pid))
+            qty = int(qty)
+        except (TypeError, ValueError):
+            continue
+        if qty > 0:
+            totals[pid] = totals.get(pid, 0) + qty
+    return totals
+
+
 @router.post("/log", response_model=LogTransactionResponse)
-async def log_transaction_with_non_user(payload: PendingTransactionCreate, user: User = Depends(get_current_user)):
+async def log_transaction_with_non_user(payload: PendingTransactionCreate, background_tasks: BackgroundTasks,
+                                        user: User = Depends(get_current_user)):
     """Fallback C: an app user logs a transaction against a phone number."""
+    if payload.counterparty_phone == user.phone_number:
+        raise HTTPException(status_code=400, detail="You can't log a sale against your own number")
+
     existing_user = await User.find_one(User.phone_number == payload.counterparty_phone, User.is_verified == True)  # noqa: E712
 
     # Immediately record INCOME for the seller so it appears on their Sales Track
@@ -60,29 +86,16 @@ async def log_transaction_with_non_user(payload: PendingTransactionCreate, user:
     )
     await income_entry.insert()
 
-    # Perform Atomic Catalog Stock Deduction if seller has a store with matching products
+    # Deduct sold items from the seller's own catalog (atomic, never below 0,
+    # and only products that belong to this seller's shop).
     shop = await Shop.find_one(Shop.owner_id == user.id)
     if shop:
         items_to_deduct = payload.deduct_items
         if not items_to_deduct and payload.description:
             seller_products = await Product.find(Product.shop_id == shop.id, Product.status == ProductStatus.ACTIVE).to_list()
             items_to_deduct = match_products_in_text(payload.description, seller_products)
-
-        if items_to_deduct:
-            for item in items_to_deduct:
-                pid = item.get("product_id")
-                qty = item.get("quantity", 1)
-                if pid and qty > 0:
-                    try:
-                        target_id = uuid.UUID(pid) if isinstance(pid, str) else pid
-                    except (ValueError, TypeError):
-                        continue
-                    product = await Product.find_one(Product.id == target_id)
-                    if product and product.shop_id == shop.id:
-                        product.stock_quantity = max(0, product.stock_quantity - qty)
-                        if product.stock_quantity == 0:
-                            product.status = ProductStatus.OUT_OF_STOCK
-                        await product.save()
+        for product_id, qty in _collect_deductions(items_to_deduct).items():
+            await deduct_stock(product_id, qty, shop_id=shop.id)
 
     if existing_user:
         expense_entry = LedgerEntry(
@@ -98,25 +111,32 @@ async def log_transaction_with_non_user(payload: PendingTransactionCreate, user:
         return LogTransactionResponse(status="recorded")
 
     record = PendingTransaction(initiator_user_id=user.id, **payload.model_dump(exclude={"deduct_items"}))
+    record.status = ShadowStatus.INVITED
     await record.insert()
 
-    send_shadow_invite_task.delay(record.counterparty_phone, user.name or "Someone", float(record.amount))
-    record.status = ShadowStatus.INVITED
-    await record.save()
-    return LogTransactionResponse(status="pending_invite", pending_transaction=record)
+    # Tell the app whether an invite is really on its way, so it doesn't
+    # claim "invite sent" when WhatsApp isn't set up. The send itself runs
+    # after the response (never raises); the record is matched to the
+    # customer whenever they sign up with this number, invite or not.
+    invite_queued = is_whatsapp_configured()
+    if invite_queued:
+        background_tasks.add_task(
+            send_shadow_invite_task, record.counterparty_phone, user.name or "Someone", float(record.amount)
+        )
+    return LogTransactionResponse(status="pending_invite", pending_transaction=record, invite_queued=invite_queued)
 
 
-@router.post("/parse-voice")
+@router.post("/parse-voice", dependencies=[Depends(ai_limit_per_user)])
 async def parse_voice_sale(
     audio: UploadFile = File(None),
     transcript: str = Form(None),
     user: User = Depends(get_current_user),
 ):
     """Voice-assisted Cash Sale parser."""
-    final_transcript = transcript or ""
-    if audio is not None and not final_transcript:
-        audio_bytes = await audio.read()
-        final_transcript = await transcribe_audio(audio_bytes, filename=audio.filename or "audio.wav")
+    final_transcript = (transcript or "")[:2000]
+    if audio is not None and not final_transcript.strip():
+        audio_bytes, filename = await read_audio_upload(audio)
+        final_transcript = await transcribe_audio(audio_bytes, filename=filename)
 
     if not final_transcript.strip():
         return {"transcript": "", "parsed": {"counterparty_phone": "", "counterparty_name": "", "amount": "", "description": "", "matched_items": []}}
@@ -138,5 +158,6 @@ async def parse_voice_sale(
             "amount": parsed.get("amount") or "",
             "description": description,
             "matched_items": matched_items
-        }
+        },
+        "ai_call_id": str(ai_context.last_call_id()) if ai_context.last_call_id() else None,
     }

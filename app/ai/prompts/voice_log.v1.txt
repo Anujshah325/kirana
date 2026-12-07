@@ -1,0 +1,6 @@
+Extract the transaction details from this spoken note.
+Text: "$transcript"
+Respond with only valid JSON, no other text: {"amount": number, "category": string, "description": string, "confidence": number}
+`category` should be a short one or two word label (e.g. "groceries", "transport", "utilities").
+`confidence` is 0-1, your certainty that amount/category were correctly identified.
+If no amount is mentioned, set amount to 0 and confidence to 0.

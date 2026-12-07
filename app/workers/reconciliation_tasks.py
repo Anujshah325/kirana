@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import asyncio
 import uuid
 from datetime import datetime
@@ -25,7 +26,7 @@ async def _reconcile(phone_number: str, new_user_id: uuid.UUID) -> None:
         await entry.insert()
         record.status = ShadowStatus.CLAIMED
         record.claimed_by_user_id = new_user_id
-        record.claimed_at = datetime.utcnow()
+        record.claimed_at = utcnow()
         await record.save()
 
 

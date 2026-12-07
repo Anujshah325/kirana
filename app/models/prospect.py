@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 import uuid
 from datetime import datetime
 from pydantic import Field
@@ -18,8 +19,8 @@ class ShopProspect(Document):
     payment_qr_url: str | None = None
     notes: str | None = None
     status: str = "DRAFT"  # DRAFT, PITCHED, CONVERTED
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
 
     class Settings:
         name = "shop_prospects"

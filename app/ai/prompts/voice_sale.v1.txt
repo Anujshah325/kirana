@@ -1,0 +1,8 @@
+Extract customer sale transaction details from this spoken note by a store shopkeeper.
+Text: "$transcript"
+Respond with only valid JSON, no other text: {"counterparty_phone": string or null, "counterparty_name": string or null, "amount": number or null, "description": string or null}
+Rules:
+- `counterparty_phone`: extract any 10-digit phone number mentioned (e.g., "9876543210"). If not mentioned, set to null.
+- `counterparty_name`: person or customer name mentioned (e.g. "Rahul", "Vijay", "Anuj"). If not mentioned, set to null.
+- `amount`: total sale value in numbers (e.g. 150.0). If not clearly stated, set to null.
+- `description`: names of items sold or general summary (e.g. "2 packets milk and sugar"). If none, set to "Store purchase".
