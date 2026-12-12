@@ -4,10 +4,12 @@ from app.models.order import OrderStatus, OrderItemStatus, OrderSource
 
 MAX_ITEM_QUANTITY = 10_000
 MAX_ORDER_ITEMS = 100
+MAX_UNIT_PRICE = 10_000_000  # same cap as a catalog price
 
 
 class OrderItemCreate(BaseModel):
-    requested_name: str = Field(min_length=1, max_length=200)
+    # Whitespace-only names ("   ") are rejected, not stored as blank items.
+    requested_name: str = Field(min_length=1, max_length=200, pattern=r"\S")
     quantity: int = Field(default=1, gt=0, le=MAX_ITEM_QUANTITY)
     product_id: uuid.UUID | None = None
 
@@ -47,7 +49,7 @@ class OrderItemStatusUpdate(BaseModel):
     """The Bucket System: seller marks each item as they physically
     pick it off the shelf."""
     status: OrderItemStatus
-    unit_price: float | None = Field(default=None, ge=0)
+    unit_price: float | None = Field(default=None, ge=0, le=MAX_UNIT_PRICE)
     product_id: uuid.UUID | None = None
 
 

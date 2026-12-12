@@ -24,6 +24,32 @@ def check_phone(value: str) -> str:
     return value
 
 
+_SAFE_URL = re.compile(r"^(https?://|/)\S+$", re.IGNORECASE)
+MAX_URL_LENGTH = 2000
+
+
+def check_optional_url(value: str | None) -> str | None:
+    """Pydantic field validator for image/QR links shown in the apps:
+    only http(s) links or this server's own /media paths. Blocks
+    "javascript:"/"data:" links and other junk (blank -> None)."""
+    if value is None or not value.strip():
+        return None
+    value = value.strip()
+    if len(value) > MAX_URL_LENGTH or not _SAFE_URL.match(value) or value.startswith("//"):
+        raise ValueError("Must be an http(s) link")
+    return value
+
+
+def check_name(value: str | None) -> str | None:
+    """Trims a display name; a whitespace-only name is rejected."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise ValueError("Can't be blank")
+    return value
+
+
 def check_optional_phone(value: str | None) -> str | None:
     """Pydantic field validator: optional phone number (blank -> None)."""
     if value is None or not value.strip():

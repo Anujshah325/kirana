@@ -18,33 +18,49 @@ from app.services.inventory_service import deduct_stock
 
 router = APIRouter()
 
+MAX_MATCHED_QTY = 10_000  # same cap as an explicit deduct item
+
 
 def match_products_in_text(text: str | None, products: list[Product]) -> list[dict]:
     """Matches catalog product names in spoken or written descriptions
     and extracts quantity numbers preceding or following the product name."""
     if not text or not products:
         return []
-    text_lower = text.lower()
+    text_lower = " ".join(text.lower().split())
     matched = []
-    for p in products:
-        name = p.product_name.lower().strip()
+    # Longest names first, and each match is blanked out of the text, so
+    # "milk powder" doesn't also count as a sale of "milk".
+    for p in sorted(products, key=lambda prod: len(prod.product_name or ""), reverse=True):
+        name = " ".join((p.product_name or "").lower().split())
         if not name:
             continue
-        if re.search(rf"\b{re.escape(name)}\b", text_lower) or name in text_lower:
-            qty = 1
-            match_pre = re.search(rf"(\d+)\s*(?:(?:packet|pack|item|bottle|kg|g|litre|ltr|piece|pc|box)(?:s)?)?\s*{re.escape(name)}", text_lower)
-            if match_pre:
-                qty = int(match_pre.group(1))
-            else:
-                match_post = re.search(rf"{re.escape(name)}\s*(?:x|quantity|qty)?\s*(\d+)", text_lower)
-                if match_post:
-                    qty = int(match_post.group(1))
-            matched.append({
-                "product_id": str(p.id),
-                "product_name": p.product_name,
-                "quantity": qty,
-                "current_stock": p.stock_quantity
-            })
+        # Whole words only: "tea" must not match inside "steam". (Lookarounds
+        # rather than \b, which fails for names ending in ")" or ".".)
+        name_re = rf"(?<!\w){re.escape(name)}(?!\w)"
+        hit = re.search(name_re, text_lower)
+        if not hit:
+            continue
+        qty = 1
+        # A number right before the name, unless it's a price ("₹50 maggi", "rs 50 maggi").
+        match_pre = re.search(
+            rf"(?<![\d.₹])(?<!rs)(?<!rs )(?<!rs\.)(?<!rs\. )(?<!₹ )(\d+)\s*"
+            rf"(?:(?:packet|pack|item|bottle|kg|g|litre|ltr|piece|pc|box)s?\s*)?{name_re}",
+            text_lower,
+        )
+        if match_pre:
+            qty = int(match_pre.group(1))
+        else:
+            match_post = re.search(rf"{name_re}\s*(?:x|quantity|qty)?\s*(\d+)(?!\s*(?:rs|₹|rupee))", text_lower)
+            if match_post:
+                qty = int(match_post.group(1))
+        qty = min(max(qty, 1), MAX_MATCHED_QTY)
+        matched.append({
+            "product_id": str(p.id),
+            "product_name": p.product_name,
+            "quantity": qty,
+            "current_stock": p.stock_quantity
+        })
+        text_lower = text_lower[:hit.start()] + " " * (hit.end() - hit.start()) + text_lower[hit.end():]
     return matched
 
 

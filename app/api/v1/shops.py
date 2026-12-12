@@ -59,6 +59,18 @@ async def create_shop(payload: ShopCreate, seller: User = Depends(get_current_se
     shop = Shop(id=shop_id, owner_id=seller.id, qr_token=generate_qr_token(shop_id, "shop"), **shop_data)
     await shop.insert()
 
+    # Two "create shop" taps at once both pass the check above. Keep only
+    # the first-created shop; the loser undoes its insert (and its claim
+    # on the draft store) so the seller ends up with exactly one shop.
+    mine = await Shop.find(Shop.owner_id == seller.id).sort("+created_at", "+_id").to_list()
+    if mine and mine[0].id != shop.id:
+        await shop.delete()
+        if prospect_id:
+            await ShopProspect.find_one(ShopProspect.id == prospect_id).update(
+                Set({ShopProspect.status: "DRAFT", ShopProspect.updated_at: utcnow()})
+            )
+        raise HTTPException(status_code=400, detail="You already have a shop")
+
     # Migrate draft preview products created under this prospect to the newly active shop
     if prospect_id:
         products = await Product.find(Product.prospect_id == prospect_id).to_list()
@@ -74,11 +86,13 @@ async def create_shop(payload: ShopCreate, seller: User = Depends(get_current_se
 @router.patch("/{shop_id}", response_model=ShopRead)
 async def update_shop(shop_id: uuid.UUID, payload: ShopUpdate,
                        seller: User = Depends(get_current_seller)):
-    shop = await get_owned_shop(None, shop_id, seller.id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(shop, field, value)
-    await shop.save()
-    return shop
+    await get_owned_shop(None, shop_id, seller.id)
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("shop_name", "") is None:
+        changes.pop("shop_name")  # "no change", never "no name"
+    if changes:
+        await Shop.find_one(Shop.id == shop_id).update({"$set": changes})
+    return await Shop.find_one(Shop.id == shop_id)
 
 
 @router.get("/{shop_id}/qr", response_model=ShopQRResponse)

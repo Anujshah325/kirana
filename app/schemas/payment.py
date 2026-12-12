@@ -1,5 +1,5 @@
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from app.models.payment import PaymentMethod, PaymentStatus
 
 
@@ -15,6 +15,13 @@ class PaymentRead(BaseModel):
     method: PaymentMethod
     status: PaymentStatus
     gateway_txn_id: str | None
+
+
+class CheckoutConfirm(BaseModel):
+    """What Razorpay Checkout's success handler receives."""
+    razorpay_order_id: str = Field(min_length=1, max_length=100)
+    razorpay_payment_id: str = Field(min_length=1, max_length=100)
+    razorpay_signature: str = Field(min_length=1, max_length=200)
 
 
 class RazorpayOrderResponse(BaseModel):

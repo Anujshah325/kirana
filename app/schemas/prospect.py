@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.utils.validators import check_optional_url
 
 
 class ProspectUpdate(BaseModel):
@@ -13,6 +14,8 @@ class ProspectUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     # CONVERTED is set only by POST /shops when the prospect is claimed.
     status: Literal["DRAFT", "PITCHED"] | None = None
+
+    _url = field_validator("payment_qr_url")(check_optional_url)
 
 
 class ProspectRead(BaseModel):

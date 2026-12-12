@@ -1,6 +1,7 @@
 import uuid
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.catalog import ProductStatus
+from app.utils.validators import check_name, check_optional_url
 
 MAX_STOCK = 1_000_000
 MAX_PRICE = 10_000_000
@@ -23,6 +24,9 @@ class ProductCreate(BaseModel):
     price: float = Field(ge=0, le=MAX_PRICE)
     stock_quantity: int = Field(default=0, ge=0, le=MAX_STOCK)
     image_url: str | None = None
+
+    _name = field_validator("product_name")(check_name)
+    _url = field_validator("image_url")(check_optional_url)
 
 
 class ProductUpdate(BaseModel):

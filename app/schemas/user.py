@@ -1,5 +1,5 @@
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.user import UserRole
 
 
@@ -10,9 +10,16 @@ class UserBase(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    name: str | None = None
-    default_payment_preference: str | None = None
-    device_token: str | None = None  # mobile app sends its FCM token here after login
+    name: str | None = Field(default=None, max_length=100)
+    default_payment_preference: str | None = Field(default=None, max_length=50)
+    # Mobile app sends its FCM token here after login (FCM tokens are ~160 chars).
+    device_token: str | None = Field(default=None, max_length=4096)
+
+    @field_validator("name")
+    @classmethod
+    def _trim_name(cls, value: str | None) -> str | None:
+        # Blank clears the name rather than storing "   ".
+        return (value or "").strip() or None
 
 
 class UserRead(UserBase):

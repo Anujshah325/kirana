@@ -4,14 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from app.ai import context as ai_context
 from app.core.rate_limit import ai_limit_per_user
 from app.api.deps import get_current_user, get_current_buyer, get_current_seller
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.shop import Shop
 from app.models.order import Order, OrderStatus, OrderSource
 from app.schemas.order import (
     OrderCreate, OrderRead, OrderItemStatusUpdate,
     OrderItemRead, OrderListResponse,
 )
-from app.services.order_service import create_order, mark_item_status
+from app.services.order_service import cancel_order, create_order, mark_item_status
 from app.services.speech_service import transcribe_audio, parse_order_from_transcript
 from app.services.storage_service import read_audio_upload
 from app.services.authorization import get_owned_shop, get_owned_order
@@ -44,6 +44,11 @@ async def place_voice_order(
     audio_bytes, filename = await read_audio_upload(audio)
     transcript = await transcribe_audio(audio_bytes, filename=filename)
     parsed_items = await parse_order_from_transcript(transcript)
+    if not parsed_items:
+        raise HTTPException(
+            status_code=422,
+            detail="We couldn't make out any items in that recording. Please try again, or type your order.",
+        )
     order = await create_order(None, buyer.id, shop_id, parsed_items, OrderSource.VOICE,
                                transcript=transcript, ai_call_id=ai_context.last_call_id())
     await manager.push_new_order(shop_id, {"event": "new_order", "order_id": str(order.id)})
@@ -113,11 +118,37 @@ async def update_order_item(order_id: uuid.UUID, item_id: uuid.UUID, payload: Or
 
 
 @router.post("/{order_id}/cancel", response_model=OrderRead)
-async def cancel_order(order_id: uuid.UUID, seller: User = Depends(get_current_seller)):
-    """Cancels an order that hasn't been billed yet."""
-    order = await get_owned_order(None, order_id, seller.id)
-    if order.status not in (OrderStatus.PENDING, OrderStatus.FULFILLING):
-        raise HTTPException(status_code=400, detail="Only pending or in-progress orders can be cancelled")
-    order.status = OrderStatus.CANCELLED
-    await order.save()
-    return order
+async def cancel(order_id: uuid.UUID, user: User = Depends(get_current_user)):
+    """Cancels an order that hasn't been billed yet.
+
+    The shop's owner can cancel while it's pending or being packed. The
+    buyer who placed it can cancel only while it's still pending (once
+    the seller starts picking items, they have to ask the shop)."""
+    order = await Order.find_one(Order.id == order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.buyer_id == user.id:
+        if order.status != OrderStatus.PENDING:
+            raise HTTPException(
+                status_code=400,
+                detail="The shop has already started on this order. Ask them to cancel it.",
+            )
+        # Guard on PENDING atomically, so it can't slip past a seller who
+        # starts packing at the same moment.
+        result = await Order.find_one(
+            Order.id == order_id, Order.status == OrderStatus.PENDING
+        ).update({"$set": {"status": OrderStatus.CANCELLED}})
+        if not getattr(result, "modified_count", 0):
+            raise HTTPException(
+                status_code=400,
+                detail="The shop has already started on this order. Ask them to cancel it.",
+            )
+        cancelled = await Order.find_one(Order.id == order_id)
+        await manager.push_new_order(order.shop_id, {"event": "order_cancelled", "order_id": str(order_id)})
+        return cancelled
+
+    if user.role != UserRole.SELLER:
+        raise HTTPException(status_code=404, detail="Order not found")
+    order = await get_owned_order(None, order_id, user.id)
+    return await cancel_order(order)

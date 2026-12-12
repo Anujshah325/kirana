@@ -30,7 +30,10 @@ async def init_db(mock_database=None, force_reload: bool = False):
     if mock_database is not None:
         database = mock_database
     else:
-        client_kwargs = {}
+        # Fail a request after 5 s if the database can't be reached (the
+        # driver's default is 30 s, which looks like a frozen app); the
+        # error becomes a clear "temporarily unavailable" 503 (app.main).
+        client_kwargs = {"serverSelectionTimeoutMS": 5000}
         if "mongodb+srv://" in settings.MONGODB_URL or "mongodb.net" in settings.MONGODB_URL:
             # Verify Atlas's TLS certificate against certifi's CA bundle
             # (fixes "certificate verify failed" on Windows/macOS Pythons)

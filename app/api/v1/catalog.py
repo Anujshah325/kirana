@@ -15,6 +15,7 @@ from app.schemas.catalog import (
 from app.services.vision_ai_service import extract_product_label
 from app.services.storage_service import read_image_upload, upload_product_image
 from app.services.authorization import get_owned_shop
+from app.services.order_service import update_order_item_atomic
 from app.utils.time import utcnow
 
 router = APIRouter()
@@ -57,7 +58,8 @@ async def create_prospect_product(prospect_id: uuid.UUID, payload: ProductCreate
         # Its products already moved to the real shop; anything added
         # now would be orphaned (and this endpoint is unauthenticated).
         raise HTTPException(status_code=400, detail="This store is already set up; add products from your shop instead")
-    product = Product(shop_id=None, prospect_id=prospect_id, **payload.model_dump())
+    product = Product(shop_id=None, prospect_id=prospect_id, status=_status_for(payload.stock_quantity),
+                      **payload.model_dump())
     await product.insert()
     return product
 
@@ -72,7 +74,7 @@ async def create_product(shop_id: uuid.UUID, payload: ProductCreate,
                           seller: User = Depends(get_current_seller)):
     """Proactive Cataloging, step 2: seller adds price/stock and publishes."""
     await get_owned_shop(None, shop_id, seller.id)
-    product = Product(shop_id=shop_id, **payload.model_dump())
+    product = Product(shop_id=shop_id, status=_status_for(payload.stock_quantity), **payload.model_dump())
     await product.insert()
     return product
 
@@ -95,14 +97,21 @@ async def create_product_on_the_fly(shop_id: uuid.UUID, payload: OnTheFlyProduct
         raise HTTPException(status_code=400, detail=f"Order is already {order.status.value}; items can't be changed")
 
     product_data = payload.model_dump(exclude={"order_item_id"})
-    product = Product(shop_id=shop_id, **product_data)
+    product = Product(shop_id=shop_id, status=_status_for(payload.stock_quantity), **product_data)
     await product.insert()
 
-    item.product_id = product.id
-    item.unit_price = payload.price
-    item.status = OrderItemStatus.AVAILABLE
-    order.status = OrderStatus.FULFILLING
-    await order.save()
+    resolved = await update_order_item_atomic(order.id, payload.order_item_id, {
+        "product_id": product.id,
+        "unit_price": float(payload.price),
+        "status": OrderItemStatus.AVAILABLE,
+    })
+    if not resolved:
+        # The order was billed/cancelled meanwhile: don't leave the item
+        # half-resolved. The product itself is still a valid catalog item.
+        raise HTTPException(
+            status_code=409,
+            detail="The product was added to your catalog, but this order was just billed or cancelled",
+        )
     return product
 
 
@@ -120,10 +129,12 @@ async def update_product(product_id: uuid.UUID, payload: ProductUpdate,
         raise HTTPException(status_code=404, detail="Product not found")
     await get_owned_shop(None, product.shop_id, seller.id)
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        if value is not None:
-            setattr(product, field, value)
-    product.status = _status_for(product.stock_quantity)
-    product.updated_at = utcnow()
-    await product.save()
-    return product
+    # Only the fields being changed are written (no whole-document save),
+    # so editing a price can't undo a stock deduction from a sale that
+    # happened after this product was read.
+    changes = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None}
+    if "stock_quantity" in changes:
+        changes["status"] = _status_for(changes["stock_quantity"])
+    changes["updated_at"] = utcnow()
+    await Product.find_one(Product.id == product_id).update({"$set": changes})
+    return await Product.find_one(Product.id == product_id)

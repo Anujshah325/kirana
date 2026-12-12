@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from decimal import Decimal, ROUND_HALF_UP
 import razorpay
 from beanie.operators import Set
@@ -8,6 +10,9 @@ from app.models.order import Order, OrderStatus
 from app.models.shop import Shop
 from app.models.ledger import LedgerEntry, LedgerType, LedgerSource
 from app.utils.time import utcnow
+from app.core.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 _client = razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
 
@@ -17,14 +22,38 @@ def to_paise(amount_rupees: float) -> int:
     return int((Decimal(str(amount_rupees)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def create_razorpay_order(amount_rupees: float) -> dict:
+MIN_ONLINE_PAISE = 100  # Razorpay rejects orders below Rs. 1
+
+
+def create_razorpay_order(amount_rupees: float, receipt: str | None = None) -> dict:
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
         raise AppException(503, "Online payments are not configured")
-    return _client.order.create({
-        "amount": to_paise(amount_rupees),  # Razorpay expects paise
-        "currency": "INR",
-        "payment_capture": 1,
-    })
+    paise = to_paise(amount_rupees)
+    if paise < MIN_ONLINE_PAISE:
+        raise AppException(400, "Bills under Rs. 1 can't be paid online. Please pay in cash.")
+    payload = {"amount": paise, "currency": "INR", "payment_capture": 1}  # Razorpay expects paise
+    if receipt:
+        payload["receipt"] = receipt[:40]
+    try:
+        return _client.order.create(payload)
+    except Exception as exc:  # noqa: BLE001 -- network errors, Razorpay 4xx/5xx
+        logger.warning("Razorpay order creation failed: %s", exc)
+        raise AppException(502, "The payment service is not responding. Please try again, or pay in cash.")
+
+
+def verify_checkout_signature(razorpay_order_id: str, razorpay_payment_id: str, signature: str) -> bool:
+    """Checks the signature Razorpay Checkout hands the browser after a
+    successful payment (HMAC of "order_id|payment_id" with the key
+    secret). Lets the app confirm a payment at once, without waiting
+    for (or depending on) the webhook."""
+    if not settings.RAZORPAY_KEY_SECRET or not (razorpay_order_id and razorpay_payment_id and signature):
+        return False
+    expected = hmac.new(
+        settings.RAZORPAY_KEY_SECRET.encode(),
+        f"{razorpay_order_id}|{razorpay_payment_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature)
 
 
 async def mark_payment_paid(payment: Payment, method: PaymentMethod) -> Payment | None:
@@ -53,8 +82,9 @@ async def record_income_for_payment(db, payment: Payment) -> None:
     shop = await Shop.find_one(Shop.id == order.shop_id)
     if not shop:
         return
-    order.status = OrderStatus.PAID
-    await order.save()
+    # Targeted update, not order.save(): saving the whole (possibly
+    # stale) document could overwrite fields changed since it was read.
+    await Order.find_one(Order.id == order.id).update(Set({Order.status: OrderStatus.PAID}))
 
     entry = LedgerEntry(
         user_id=shop.owner_id,
