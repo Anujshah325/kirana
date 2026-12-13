@@ -10,6 +10,9 @@ from beanie import Document, Indexed
 class UserRole(str, enum.Enum):
     BUYER = "buyer"
     SELLER = "seller"
+    # Platform operator (the /admin dashboard). Only numbers listed in
+    # settings.ADMIN_PHONES can sign in with this role.
+    ADMIN = "admin"
 
 
 class User(Document):
@@ -28,6 +31,8 @@ class User(Document):
     default_payment_preference: str | None = None
     device_token: str | None = None
     is_verified: bool = False
+    # Set by an admin: a blocked account can't log in or use its token.
+    is_blocked: bool = False
     created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:

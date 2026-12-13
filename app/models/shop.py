@@ -18,6 +18,9 @@ class Shop(Document):
     banner_image_url: str | None = None
     payment_qr_url: str | None = None
     qr_token: str
+    # Set False by an admin to pause the shop: customers can still see it
+    # but can't place new orders. Existing orders can still be completed.
+    is_active: bool = True
     created_at: datetime = Field(default_factory=utcnow)
 
     class Settings:

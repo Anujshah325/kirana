@@ -37,6 +37,8 @@ async def create_order(db, buyer_id: uuid.UUID, shop_id: uuid.UUID,
     shop = await Shop.find_one(Shop.id == shop_id)
     if not shop:
         raise AppException(404, "Shop not found")
+    if not shop.is_active:
+        raise AppException(403, "This shop isn't taking orders right now.")
 
     items = _clean_items(items)
     if not items:

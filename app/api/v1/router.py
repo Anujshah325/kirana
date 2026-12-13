@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1 import (
     auth, users, shops, catalog, orders, billing,
-    payments, ledger, fallbacks, shadow_ledger, notifications, prospects,
+    payments, ledger, fallbacks, shadow_ledger, notifications, prospects, admin,
 )
 
 api_router = APIRouter()
@@ -18,4 +18,5 @@ api_router.include_router(ledger.router, prefix="/ledger", tags=["Ledger"])
 api_router.include_router(fallbacks.router, prefix="/fallbacks", tags=["Fallbacks"])
 api_router.include_router(shadow_ledger.router, prefix="/shadow-ledger", tags=["Shadow Ledger"])
 api_router.include_router(notifications.router, tags=["Notifications"])
+api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 

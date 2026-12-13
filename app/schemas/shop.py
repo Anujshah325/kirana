@@ -42,6 +42,7 @@ class ShopRead(BaseModel):
     banner_image_url: str | None = None
     payment_qr_url: str | None = None
     qr_token: str
+    is_active: bool = True
 
 
 class ShopQRResponse(BaseModel):

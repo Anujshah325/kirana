@@ -24,7 +24,7 @@ async def order_updates_socket(websocket: WebSocket, shop_id: uuid.UUID,
 
     user = await User.find_one(User.id == user_id)
     shop = await Shop.find_one(Shop.id == shop_id)
-    if not user or not shop or shop.owner_id != user.id:
+    if not user or user.is_blocked or not shop or shop.owner_id != user.id:
         await websocket.close(code=4403)
         return
 

@@ -28,6 +28,22 @@ async def get_current_user(
     user = await User.find_one(User.id == user_id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if user.is_blocked:
+        # 401 (not 403) so the apps drop the token and return to login,
+        # where requesting a code shows the "blocked" message.
+        raise HTTPException(status_code=401, detail=BLOCKED_MESSAGE)
+    return user
+
+
+BLOCKED_MESSAGE = "This account has been blocked. Please contact support."
+
+
+async def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    # Both checks: the account is an admin account AND its number is still
+    # listed in ADMIN_PHONES (removing a number revokes access at once).
+    from app.core.config import settings
+    if user.role != UserRole.ADMIN or user.phone_number not in settings.admin_phone_set():
+        raise HTTPException(status_code=403, detail="Admin access required")
     return user
 
 

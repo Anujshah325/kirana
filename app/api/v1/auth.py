@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks, Request
 from pymongo.errors import DuplicateKeyError
 from app.core import rate_limit
 from app.core.config import settings
+from app.api.deps import BLOCKED_MESSAGE
 from app.models.user import User, UserRole
 from app.schemas.auth import OTPRequest, OTPVerify, TokenResponse
 from app.services.auth_service import request_otp, verify_otp
@@ -20,7 +21,13 @@ async def request_otp_endpoint(payload: OTPRequest, request: Request):
         f"otp_req:ip:{rate_limit.client_ip(request)}", settings.OTP_REQUESTS_PER_IP_PER_HOUR, 3600,
         "Too many login attempts from this network. Please try again later.",
     )
+    # Checked before anything is created, so the admin login can't be used
+    # to make accounts or to probe which numbers are admins' (same reply).
+    if payload.role == UserRole.ADMIN and payload.phone_number not in settings.admin_phone_set():
+        raise HTTPException(status_code=403, detail="This number doesn't have admin access.")
     user = await User.find_one(User.phone_number == payload.phone_number)
+    if user is not None and user.is_blocked:
+        raise HTTPException(status_code=403, detail=BLOCKED_MESSAGE)
     if user is None:
         try:
             user = User(phone_number=payload.phone_number, email=payload.email, role=payload.role)
@@ -34,11 +41,12 @@ async def request_otp_endpoint(payload: OTPRequest, request: Request):
             # One phone number = one account with one role. Signing in to
             # the other app would otherwise silently log in with the old
             # role (e.g. a seller in the buyer app, where ordering fails).
-            other = "seller" if user.role == UserRole.SELLER else "buyer"
+            other = {UserRole.SELLER: "a seller", UserRole.BUYER: "a buyer",
+                     UserRole.ADMIN: "an admin"}[user.role]
             raise HTTPException(
                 status_code=409,
-                detail=f"This number is already registered as a {other}. "
-                       f"Log in as a {other}, or use a different number.",
+                detail=f"This number is already registered as {other}. "
+                       f"Log in as {other}, or use a different number.",
             )
         # Unverified stub (e.g. the wrong button was tapped earlier): it
         # has no data yet, so it simply takes the role asked for now.
@@ -87,6 +95,10 @@ async def verify_otp_endpoint(payload: OTPVerify, background_tasks: BackgroundTa
     user = await User.find_one(User.phone_number == payload.phone_number)
     if user is None:
         raise HTTPException(status_code=404, detail="Call /auth/otp/request first")
+    if user.is_blocked:
+        raise HTTPException(status_code=403, detail=BLOCKED_MESSAGE)
+    if user.role == UserRole.ADMIN and user.phone_number not in settings.admin_phone_set():
+        raise HTTPException(status_code=403, detail="This number doesn't have admin access.")
 
     if not user.is_verified:
         user.is_verified = True

@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # A code with at least this long left is re-sent instead of replaced.
     OTP_REUSE_MIN_REMAINING_SECONDS: int = 60
 
+    # Admin dashboard (/admin in the web app). Comma-separated phone
+    # numbers allowed to sign in as admin, e.g. "+919876543210,+919812345678"
+    # (a bare 10-digit number is read as Indian). Removing a number here
+    # takes away its admin access on the next request.
+    ADMIN_PHONES: str = ""
+
     # Rate limits (stored in MongoDB, shared by all workers). Per-IP
     # limits are generous because many mobile users share one IP (CGNAT).
     RATE_LIMIT_ENABLED: bool = True
@@ -106,6 +112,12 @@ class Settings(BaseSettings):
                 "(e.g. python -c \"import secrets; print(secrets.token_urlsafe(48))\")"
             )
         return self
+
+    def admin_phone_set(self) -> set[str]:
+        """ADMIN_PHONES as normalized numbers (same format as stored users)."""
+        from app.utils.validators import normalize_phone, is_valid_phone
+        numbers = (normalize_phone(p) for p in self.ADMIN_PHONES.split(",") if p.strip())
+        return {n for n in numbers if is_valid_phone(n)}
 
 
 settings = Settings()
