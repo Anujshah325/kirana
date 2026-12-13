@@ -15,11 +15,11 @@ _TEXT_TIMEOUT = 15.0
 
 
 async def transcribe_audio(audio_bytes: bytes, filename: str = "audio.wav") -> str:
-    """Module 4 - Voice Ordering & Module 7 Fallback A. Uses Whisper-large-v3
-    via NVIDIA NIM. Handles Hindi/English code-switching (Hinglish) well.
-
-    `filename`'s extension tells Whisper the audio format (wav, mp3,
-    m4a, webm, etc. are all supported)."""
+    """Module 4 - Voice Ordering & Module 7 Fallback A: speech-to-text for
+    uploaded recordings. Amazon Bedrock has no speech model, so this is
+    refused with a "type it instead" message until a speech service is
+    added (see app.ai.structured.transcribe). Screens that turn speech into
+    text in the browser send the transcript instead and still work."""
     return await transcribe(
         audio_bytes, filename, fail_message="Speech recognition is unavailable right now — please try again"
     )
@@ -32,18 +32,17 @@ async def _complete(feature: str, prompt_name: str, transcript: str, schema, max
         prompt=prompt,
         messages=[{"role": "user", "content": prompt.render(transcript=transcript)}],
         schema=schema,
-        model=settings.NVIDIA_LLM_MODEL,
+        model=settings.BEDROCK_MODEL,
         max_tokens=max_tokens,
         timeout=_TEXT_TIMEOUT,
         fail_message=fail_message,
         input_ref={"transcript": mask_numbers(transcript[:1000])},
-        guided=True,
     )
 
 
 async def parse_order_from_transcript(transcript: str) -> list[dict]:
     """Turns freeform speech ('1 kg sugar, 2 packets of Parle-G') into
-    structured order items via llama-3.1-8b-instruct on NVIDIA NIM."""
+    structured order items via the Bedrock text model (BEDROCK_MODEL)."""
     result = await _complete("voice_order", "voice_order", transcript, schemas.VoiceOrderOut, 500,
                              "Couldn't understand the recording right now — please try again")
     return [item.model_dump() for item in result.items]
@@ -52,7 +51,7 @@ async def parse_order_from_transcript(transcript: str) -> list[dict]:
 async def parse_voice_log(transcript: str) -> dict:
     """Fallback A: turns a freeform spoken note ('Bought vegetables for
     120 rupees') into a structured ledger entry (amount, category,
-    description) via llama-3.1-8b-instruct on NVIDIA NIM. Missing or
+    description) via the Bedrock text model (BEDROCK_MODEL). Missing or
     malformed fields are normalised so callers always get every key."""
     result = await _complete("voice_log", "voice_log", transcript, schemas.VoiceLogOut, 300,
                              "Couldn't understand the recording right now — please try again")
@@ -75,7 +74,7 @@ async def parse_voice_log(transcript: str) -> dict:
 
 async def parse_voice_sale_log(transcript: str, allow_fallback: bool = True) -> dict:
     """Parses spoken seller notes ('Rahul phone number 9876543210 bought groceries for 450 rupees')
-    into structured shadow-ledger sale fields via llama-3.1-8b-instruct on NVIDIA NIM."""
+    into structured shadow-ledger sale fields via the Bedrock text model (BEDROCK_MODEL)."""
     try:
         result = await _complete("voice_sale", "voice_sale", transcript, schemas.VoiceSaleOut, 300,
                                  "Couldn't understand the recording right now — please try again")
@@ -111,7 +110,7 @@ async def parse_voice_sale_log(transcript: str, allow_fallback: bool = True) -> 
 
 async def parse_voice_prospect(transcript: str) -> dict:
     """Parses spoken merchant details ('Shop name is Sharma General Store in Kamal Market Dehradun phone number 9876543210')
-    into structured onboarding fields via llama-3.1-8b-instruct on NVIDIA NIM."""
+    into structured onboarding fields via the Bedrock text model (BEDROCK_MODEL)."""
     try:
         result = await _complete("voice_prospect", "voice_prospect", transcript, schemas.ShopDetailsOut, 300,
                                  "Couldn't understand the recording right now — please try again")

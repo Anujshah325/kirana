@@ -42,7 +42,7 @@ def _offline_settings(monkeypatch, tmp_path):
         "FAST2SMS_API_KEY": "",
         "SMTP_USER": "",
         "SMTP_PASSWORD": "",
-        "NVIDIA_API_KEY": "",
+        "AWS_BEARER_TOKEN_BEDROCK": "",
         "WHATSAPP_API_TOKEN": "",
         "WHATSAPP_PHONE_NUMBER_ID": "",
         "AWS_ACCESS_KEY_ID": "",

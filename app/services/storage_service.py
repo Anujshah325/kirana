@@ -76,7 +76,7 @@ async def read_image_upload(upload: UploadFile) -> tuple[bytes, str]:
 
 async def read_audio_upload(upload: UploadFile) -> tuple[bytes, str]:
     """Reads an uploaded audio clip with a size limit. Returns (bytes,
-    safe filename) — the filename's extension tells Whisper the format."""
+    safe filename) — the filename's extension tells a speech service the format."""
     data = await _read_limited(upload, settings.MAX_AUDIO_UPLOAD_MB)
     name = upload.filename or "audio.wav"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else "wav"

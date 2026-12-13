@@ -4,7 +4,7 @@ import app.api.v1.prospects as prospects_router
 
 
 async def test_banner_onboarding_and_conversion_flow(client, monkeypatch):
-    # Mock NVIDIA NIM vision extraction and storage upload
+    # Mock the Bedrock vision extraction and storage upload
     mock_extract = AsyncMock(return_value={
         "shop_name": "AI Supermarket",
         "address": "MG Road, Pune",
@@ -93,7 +93,7 @@ async def test_oversized_upload_is_rejected(client, monkeypatch):
 
 
 async def test_ai_unavailable_returns_502(client):
-    """No NVIDIA key in tests: the vision call fails, and the API says so
+    """No Bedrock key in tests: the vision call fails, and the API says so
     instead of inventing shop details."""
     r = await client.post("/api/v1/prospects/scan-banner", files={"image": ("b.png", tiny_png(), "image/png")})
     assert r.status_code == 502

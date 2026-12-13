@@ -6,7 +6,8 @@
     uv run python -m evals.run --feature label --split test --final               # final numbers only
     uv run python -m evals.run --feature voice_order --split dev --data-dir evals/examples
 
-Needs NVIDIA_API_KEY in .env (the key is never printed). Results are cached
+Needs AWS_BEARER_TOKEN_BEDROCK (a Bedrock API key) in .env; the key is never printed.
+Bedrock has no speech model, so for voice features use --mode text (parsing only). Results are cached
 in evals/.cache, so repeating a run costs nothing unless a model, prompt or
 input changed. Reports go to evals/reports/."""
 import argparse
@@ -29,14 +30,13 @@ FEATURES = ["stt", "voice_order", "voice_log", "voice_sale", "label", "banner", 
 def versions_for(feature: str) -> dict:
     v = {}
     if feature in ("stt", "voice_order", "voice_log", "voice_sale"):
-        v["speech_model"] = settings.NVIDIA_TRANSCRIBE_MODEL
+        v["speech_model"] = "none (no speech service)"
     if feature in ("voice_order", "voice_log", "voice_sale"):
-        v["text_model"] = settings.NVIDIA_LLM_MODEL
+        v["text_model"] = settings.BEDROCK_MODEL
     if feature in ("label", "banner", "bill"):
-        v["vision_model"] = settings.NVIDIA_VISION_MODEL
+        v["vision_model"] = settings.VISION_MODEL
     if feature in runners.PROMPT:
         v["prompt"] = load_prompt(runners.PROMPT[feature]).id
-    v["guided_json"] = settings.NVIDIA_GUIDED_JSON
     return v
 
 
@@ -88,8 +88,8 @@ def main(argv=None) -> int:
     if not samples:
         print("No samples to run.")
         return 2
-    if not settings.NVIDIA_API_KEY:
-        print("NVIDIA_API_KEY is not set in .env: only results already in evals/.cache can be used.")
+    if not settings.AWS_BEARER_TOKEN_BEDROCK:
+        print("AWS_BEARER_TOKEN_BEDROCK is not set in .env: only results already in evals/.cache can be used.")
 
     mode = {"auto": "full", "text": "text", "full": "full"}[args.mode]
     print(f"{args.feature} / {args.split}: {len(samples)} samples, mode={args.mode}, "
@@ -104,8 +104,8 @@ def main(argv=None) -> int:
         # A report of 100% failures would only look like "the model scored 0".
         print("Every call failed, so no report was written. First error:")
         print("  " + str(rows[0]["error"]))
-        if not settings.NVIDIA_API_KEY:
-            print("NVIDIA_API_KEY is not configured.")
+        if not settings.AWS_BEARER_TOKEN_BEDROCK:
+            print("AWS_BEARER_TOKEN_BEDROCK is not configured.")
         return 2
 
     summary = aggregate(args.feature, rows)

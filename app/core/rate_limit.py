@@ -4,7 +4,7 @@ hold across restarts and across several workers.
 Why these limits exist:
   * login codes: stop anyone from spamming a phone/inbox with codes,
     running up SMS costs, or mass-guessing codes from one address;
-  * AI endpoints (NVIDIA): every call costs money and some of them are
+  * AI endpoints (Amazon Bedrock): every call costs money and some of them are
     reachable before login.
 
 Limits are per phone number / per signed-in user where possible. Per-IP

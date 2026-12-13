@@ -267,7 +267,7 @@ def test_results_are_cached_by_input_model_and_prompt(fake, monkeypatch):
     first = fake.calls
     rows = run_eval("voice_order", samples)
     assert fake.calls == first and all(r["cached"] for r in rows)
-    monkeypatch.setattr(settings, "NVIDIA_LLM_MODEL", "some/other-model")      # a different model must re-run
+    monkeypatch.setattr(settings, "BEDROCK_MODEL", "some/other-model")      # a different model must re-run
     run_eval("voice_order", samples)
     assert fake.calls == first + 2
     run_eval("voice_order", samples, use_cache=False)
@@ -303,7 +303,7 @@ def test_cli_explains_missing_data(tmp_path, capsys):
 
 def test_cli_full_run_writes_report(fake, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(report, "REPORT_DIR", tmp_path / "reports")
-    monkeypatch.setattr(settings, "NVIDIA_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "test-key-not-real")
     code = run.main(["--feature", "voice_order", "--split", "dev", "--data-dir", str(EXAMPLES), "--mode", "text",
                      "--limit", "2", "--label", "t"])
     assert code == 0
@@ -314,11 +314,11 @@ def test_cli_full_run_writes_report(fake, tmp_path, monkeypatch, capsys):
 def test_cli_without_a_key_does_not_pretend(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cache, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(report, "REPORT_DIR", tmp_path / "reports")
-    monkeypatch.setattr(settings, "NVIDIA_API_KEY", "")
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "")
     code = run.main(["--feature", "voice_order", "--split", "dev", "--data-dir", str(EXAMPLES), "--mode", "text", "--limit", "2"])
     assert code == 2 and not (tmp_path / "reports").exists()
     out = capsys.readouterr().out
-    assert "NVIDIA_API_KEY" in out and "Every call failed" in out
+    assert "AWS_BEARER_TOKEN_BEDROCK" in out and "Every call failed" in out
 
 
 def test_cli_does_not_write_a_report_when_the_model_is_gone(tmp_path, monkeypatch, capsys):
@@ -332,7 +332,7 @@ def test_cli_does_not_write_a_report_when_the_model_is_gone(tmp_path, monkeypatc
                         lambda: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=dead))))
     monkeypatch.setattr(cache, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(report, "REPORT_DIR", tmp_path / "reports")
-    monkeypatch.setattr(settings, "NVIDIA_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "test-key-not-real")
     code = run.main(["--feature", "voice_order", "--split", "dev", "--data-dir", str(EXAMPLES), "--mode", "text", "--limit", "2"])
     assert code == 2 and not (tmp_path / "reports").exists()
     assert "end of life" in capsys.readouterr().out

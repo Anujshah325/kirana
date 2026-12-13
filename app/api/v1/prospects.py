@@ -39,7 +39,7 @@ async def scan_banner(
     """Called before OTP login when field reps capture a store signboard or banner photo."""
     image_bytes, content_type = await read_image_upload(image)
 
-    # Call NVIDIA NIM vision model to extract merchant details
+    # Call the Bedrock vision model to extract merchant details
     extracted = await extract_shop_banner(image_bytes, content_type)
     image_url = await upload_banner_image(image_bytes, content_type)
 

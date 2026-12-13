@@ -24,7 +24,7 @@ python-multipart>=0.0.12
 # HTTP client
 httpx>=0.27.2
 
-# AI services (NVIDIA NIM)
+# AI services (Amazon Bedrock, via its OpenAI-compatible endpoint)
 openai>=1.54.4
 
 # QR codes

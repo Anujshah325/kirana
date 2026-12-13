@@ -1,6 +1,6 @@
 # Smart Local Commerce & Shadow Ledger — Backend
 
-FastAPI backend powering the Smart Local Commerce Seller platform, featuring state-of-the-art NVIDIA NIM AI integrations for instantaneous store onboarding, cataloging, speech recognition, and shadow ledger transaction parsing. Built on top of an asynchronous **MongoDB** document architecture using **Motor** and **Beanie ODM**.
+FastAPI backend powering the Smart Local Commerce Seller platform, featuring Amazon Bedrock AI integrations for instantaneous store onboarding, cataloging, speech recognition, and shadow ledger transaction parsing. Built on top of an asynchronous **MongoDB** document architecture using **Motor** and **Beanie ODM**.
 
 ## Project Structure
 
@@ -35,9 +35,9 @@ smart-commerce-backend/
 │   ├── models/                    # Beanie Document models (User, Shop, ShopProspect, Product, Order, etc.)
 │   ├── schemas/                   # Pydantic data validation and API schemas
 │   ├── services/                  # Core business logic & AI/external integrations
-│   │   ├── vision_ai_service.py   # NVIDIA NIM Vision — signboard banners & product packaging
-│   │   ├── speech_service.py      # NVIDIA NIM Whisper STT + Llama 3.1 NLU parsing
-│   │   ├── ocr_service.py         # NVIDIA NIM Vision — physical ledger pad bill OCR
+│   │   ├── vision_ai_service.py   # Bedrock vision — signboard banners & product packaging
+│   │   ├── speech_service.py      # Bedrock text model — parsing spoken/typed orders and sales
+│   │   ├── ocr_service.py         # Bedrock vision — physical ledger pad bill OCR
 │   │   ├── storage_service.py     # Local media file storage & AWS S3 cloud persistence
 │   │   ├── sms_service.py         # Fast2SMS API — SMS OTP delivery (with dev-fallback)
 │   │   ├── payment_service.py     # Razorpay gateway integration + webhook signature check
@@ -58,27 +58,25 @@ smart-commerce-backend/
 └── README.md
 ```
 
-## AI & ML Integrations (Powered by NVIDIA NIM)
+## AI & ML Integrations (Amazon Bedrock)
 
-The platform utilizes three specialized **NVIDIA NIM (NVIDIA Inference Microservices)** models sharing an OpenAI-compatible interface via a single API key:
+All AI runs on **Amazon Bedrock** (the only provider), through Bedrock's OpenAI-compatible endpoint in `AWS_REGION` (default `ap-south-1`, Mumbai) with a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`):
 
-1. **Vision & OCR AI (`meta/llama-3.2-11b-vision-instruct`)**:
-   - **Store Signboard Scan**: Automatically reads storefront banners, posters, and visiting cards during initial onboarding (`POST /api/v1/prospects/scan-banner`) to instantly extract Shop Name, GSTIN, and Address.
-   - **Proactive Cataloging**: Scans photos of packaged goods and store shelves to extract brand names, quantities, and pricing for automated catalog entry.
-   - **Receipt & Pad OCR**: Parses handwritten physical billing pads into structured digital line items.
-2. **Speech-to-Text Transcription (`openai/whisper-large-v3`)**:
-   - **Voice Dictation Onboarding**: Transcribes spoken merchant store introductions (`POST /api/v1/prospects/scan-voice`). Highly optimized for Indian dialects and Hindi/English code-switching (Hinglish).
-   - **Voice Cash & Udhar Sales**: Transcribes conversational daily trade logging.
-3. **Natural Language Understanding & Parsing (`meta/llama-3.1-8b-instruct`)**:
-   - Converts colloquial transcribed text into strict Pydantic database schemas (extracting shop name, mobile numbers, items sold, and credit amounts).
+1. **Vision (`VISION_MODEL`, default `moonshotai.kimi-k2.5`)**:
+   - **Store Signboard Scan**: reads storefront banners and visiting cards during onboarding (`POST /api/v1/prospects/scan-banner`) to extract Shop Name, GSTIN and Address.
+   - **Cataloging**: reads photos of packaged goods to extract brand, product name and weight.
+   - **Bill OCR**: reads physical billing pads into line items and a total.
+2. **Text understanding (`BEDROCK_MODEL`, default `nvidia.nemotron-super-3-120b`)**:
+   - Turns spoken or typed Hindi/English (Hinglish) text into structured data: order items, cash and udhar sales, expenses and shop details.
+3. **Speech-to-text: not available yet.** Bedrock has no speech model, so uploaded voice recordings get a clear "please type it instead" message. Screens that turn speech into text in the browser (for example logging a sale) still work, because only the text is sent. Adding a speech service such as Amazon Transcribe is a separate step.
 
-> **Check your models:** `uv run python -m evals.probe` calls each configured model once. Providers retire models (the default text and vision models above were retired in 2026, and the speech endpoint is not available on NVIDIA's OpenAI-style API), and every AI feature fails with a 502 when its model is gone. Set working models in `.env` (`NVIDIA_LLM_MODEL`, `NVIDIA_VISION_MODEL`, `NVIDIA_TRANSCRIBE_MODEL`).
+> **Check your models:** `uv run python -m evals.probe` calls each configured model once. Providers retire models, and every AI feature fails with a 502 when its model is gone. **Kimi K2.5 is "Legacy" on Bedrock with end of life on 2027-04-25**, so choose a newer vision model before then; changing `VISION_MODEL` in `.env` is all it takes.
 
 ### The AI layer (`app/ai/`)
 
 Every AI feature goes through one shared layer:
 
-- **One client** (`client.py`) with SDK-level retries for timeouts / 429 / 5xx (`NVIDIA_MAX_RETRIES`).
+- **One client** (`client.py`) for Amazon Bedrock, with SDK-level retries for timeouts / 429 / 5xx (`AI_MAX_RETRIES`).
 - **Versioned prompts** (`prompts/<name>.v1.txt`): changing a prompt means a new version file, and every call records which version it used.
 - **Validated output** (`structured.py`, `schemas.py`): replies are parsed as JSON and checked against a Pydantic schema; if the shape is wrong the model is asked **once** to correct itself, then the call fails with a 502 (the apps already show a clear message). `temperature` is 0 for extraction.
 - **Every call is recorded** in the `ai_calls` collection (feature, model, prompt version, latency, tokens, parse result, retries, error) and expires after 90 days. Audio and images are stored only as a hash and size, never as content, and 10-digit numbers in transcripts are masked. AI responses include an `ai_call_id`, and voice orders keep their `transcript` and `ai_call_id`; this is what later lets a seller's correction be linked to what the AI said. Set `AI_CALL_LOGGING=false` to turn it off.
@@ -120,7 +118,7 @@ You need **MongoDB** (6.0+ recommended, local or Atlas) and [uv](https://docs.as
 cp .env.example .env
 ```
 
-Then edit `.env`. At minimum set `MONGODB_URL`, and either `DEBUG=true` (local dev: OTPs are printed in the server log when SMS/email isn't configured) or a strong `JWT_SECRET_KEY` (the server refuses to start with `DEBUG=false` and a weak secret). Blank values use the defaults in `app/core/config.py`. Add `NVIDIA_API_KEY` for the AI features — without it those endpoints return 502.
+Then edit `.env`. At minimum set `MONGODB_URL`, and either `DEBUG=true` (local dev: OTPs are printed in the server log when SMS/email isn't configured) or a strong `JWT_SECRET_KEY` (the server refuses to start with `DEBUG=false` and a weak secret). Blank values use the defaults in `app/core/config.py`. Add `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) for the AI features — without it those endpoints return 502.
 
 ### 2. Install Dependencies via uv
 

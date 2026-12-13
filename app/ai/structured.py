@@ -3,13 +3,14 @@
   * complete_json(): chat/vision call -> JSON -> validated with a Pydantic
     schema. If the reply isn't valid JSON of the right shape, the model is
     asked ONCE to correct itself, then the call fails.
-  * transcribe(): speech-to-text.
+  * transcribe(): speech-to-text. Amazon Bedrock has no speech model, so
+    until a speech service (e.g. Amazon Transcribe) is added this always
+    fails with a "type it instead" message.
 
-Network-level retries (timeouts, 429, 5xx) are done by the OpenAI client
-(NVIDIA_MAX_RETRIES), not here. Failures raise AIUnavailable (HTTP 502)
+Calls go to Amazon Bedrock (app.ai.client). Network-level retries
+(timeouts, 429, 5xx) are done by the OpenAI client (AI_MAX_RETRIES), not here. Failures raise AIUnavailable (HTTP 502)
 with a message that is safe to show the user."""
 import hashlib
-import io
 import re
 import time
 from typing import TypeVar
@@ -77,22 +78,18 @@ async def complete_json(
     fail_message: str,
     input_ref: dict | None = None,
     temperature: float = 0.0,
-    guided: bool = False,
 ) -> T:
     started = time.perf_counter()
     msgs = list(messages)
     raw, error, parsed, retries = None, None, None, 0
     tokens_in = tokens_out = 0
     result: T | None = None
-    extra = {}
-    if guided and settings.NVIDIA_GUIDED_JSON:
-        extra["extra_body"] = {"nvext": {"guided_json": schema.model_json_schema()}}
 
     for attempt in range(2):  # the original ask + one repair
         try:
             response = await ai_client.get_client().chat.completions.create(
                 model=model, messages=msgs, max_tokens=max_tokens,
-                temperature=temperature, timeout=timeout, **extra,
+                temperature=temperature, timeout=timeout,
             )
         except Exception as exc:  # noqa: BLE001 -- not configured, network, provider error
             error = f"{type(exc).__name__}: {exc}"
@@ -132,30 +129,22 @@ async def complete_json(
     return result
 
 
-async def transcribe(audio_bytes: bytes, filename: str, fail_message: str) -> str:
-    started = time.perf_counter()
-    text, error = None, None
-    try:
-        audio_file = io.BytesIO(audio_bytes)
-        audio_file.name = filename
-        response = await ai_client.get_client().audio.transcriptions.create(
-            model=settings.NVIDIA_TRANSCRIBE_MODEL, file=audio_file, temperature=0, timeout=15.0,
-        )
-        text = response.text
-    except Exception as exc:  # noqa: BLE001
-        error = f"{type(exc).__name__}: {exc}"
+SPEECH_NOT_SET_UP = "Voice input isn't available yet. Please type it instead."
 
+
+async def transcribe(audio_bytes: bytes, filename: str, fail_message: str) -> str:
+    """Amazon Bedrock has no speech-to-text model, and no other speech
+    service is set up yet, so voice uploads are refused with a clear
+    message (fail_message is for when a speech service is added and fails).
+    The attempt is still recorded so it shows up in the AI call log."""
+    error = "speech-to-text is not set up: Amazon Bedrock has no speech model"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     await _record(
-        feature="transcribe", model=settings.NVIDIA_TRANSCRIBE_MODEL, prompt_version=None,
+        feature="transcribe", model="none", prompt_version=None,
         input_ref=bytes_ref(audio_bytes, ext=ext),
-        raw_output=mask_numbers((text or "")[:2000]) if text is not None else None,
-        parsed_output=None, parse_ok=text is not None, error=error,
-        latency_ms=int((time.perf_counter() - started) * 1000),
+        raw_output=None, parsed_output=None, parse_ok=False, error=error, latency_ms=0,
     )
-    if text is None:
-        # Never substitute a canned transcript: it would silently create
-        # orders/ledger entries/prospects from made-up text.
-        logger.error("Audio transcription failed: %s", error)
-        raise AIUnavailable(fail_message, cause=error)
-    return text
+    # Never substitute a canned transcript: it would silently create
+    # orders/ledger entries/prospects from made-up text.
+    logger.warning("Voice upload refused: %s", error)
+    raise AIUnavailable(SPEECH_NOT_SET_UP, cause=error)

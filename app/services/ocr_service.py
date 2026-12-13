@@ -11,7 +11,7 @@ logger = get_logger(__name__)
 
 async def parse_bill_image(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
     """Fallback B: reads a photo of a handwritten pad bill and structures
-    it into line items + a total using the vision model on NVIDIA NIM.
+    it into line items + a total using the vision model on Amazon Bedrock.
 
     Messy handwriting will still produce errors, so the buyer-
     verification step in the /fallbacks/bill-ocr response is
@@ -29,7 +29,7 @@ async def parse_bill_image(image_bytes: bytes, media_type: str = "image/jpeg") -
             ],
         }],
         schema=schemas.BillOut,
-        model=settings.NVIDIA_VISION_MODEL,
+        model=settings.VISION_MODEL,
         max_tokens=800,
         timeout=30.0,
         fail_message="Couldn't read the bill right now — please try again",

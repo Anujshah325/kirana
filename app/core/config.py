@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -52,18 +54,17 @@ class Settings(BaseSettings):
     # etc.) that sets X-Forwarded-For; otherwise clients could fake their IP.
     TRUST_PROXY_HEADERS: bool = False
 
-    # AI services (NVIDIA NIM — all three models share one API key)
-    NVIDIA_API_KEY: str = ""
-    NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
-    NVIDIA_MAX_RETRIES: int = 1        # network retries by the SDK (timeouts, 429, 5xx)
-    # Ask NIM for schema-constrained JSON on text calls. Off by default:
-    # support differs per hosted model and an unsupported parameter is an
-    # error. Try it with the eval runner before turning it on.
-    NVIDIA_GUIDED_JSON: bool = False
+    # AI services: Amazon Bedrock is the only provider. Calls go through
+    # Bedrock's OpenAI-compatible endpoint in AWS_REGION, authenticated
+    # with a Bedrock API key.
+    LLM_PROVIDER: Literal["bedrock"] = "bedrock"
+    AWS_BEARER_TOKEN_BEDROCK: str = ""  # Bedrock API key (never commit it)
+    BEDROCK_MODEL: str = "nvidia.nemotron-super-3-120b"  # text: order + voice-log parsing
+    VISION_MODEL: str = "moonshotai.kimi-k2.5"           # images: product label, banner, bill
+    # Blank = https://bedrock-runtime.<AWS_REGION>.amazonaws.com/openai/v1
+    BEDROCK_BASE_URL: str = ""
+    AI_MAX_RETRIES: int = 1            # network retries by the SDK (timeouts, 429, 5xx)
     AI_CALL_LOGGING: bool = True       # keep an AICall record of every model call
-    NVIDIA_VISION_MODEL: str = "meta/llama-3.2-11b-vision-instruct"  # product label + bill OCR
-    NVIDIA_LLM_MODEL: str = "meta/llama-3.1-8b-instruct"   # NLU: order + voice-log parsing
-    NVIDIA_TRANSCRIBE_MODEL: str = "openai/whisper-large-v3"  # speech-to-text
 
     # SMS / OTP delivery (Fast2SMS Dev API)
     FAST2SMS_API_KEY: str = ""
@@ -118,6 +119,9 @@ class Settings(BaseSettings):
         from app.utils.validators import normalize_phone, is_valid_phone
         numbers = (normalize_phone(p) for p in self.ADMIN_PHONES.split(",") if p.strip())
         return {n for n in numbers if is_valid_phone(n)}
+
+    def bedrock_base_url(self) -> str:
+        return self.BEDROCK_BASE_URL or f"https://bedrock-runtime.{self.AWS_REGION}.amazonaws.com/openai/v1"
 
 
 settings = Settings()

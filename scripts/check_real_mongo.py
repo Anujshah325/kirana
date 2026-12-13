@@ -29,7 +29,7 @@ from app.core.config import settings  # noqa: E402
 
 # Offline: never contact SMS/email/AI/WhatsApp, whatever .env says.
 settings.DEBUG = True
-for _key in ("FAST2SMS_API_KEY", "SMTP_USER", "SMTP_PASSWORD", "NVIDIA_API_KEY",
+for _key in ("FAST2SMS_API_KEY", "SMTP_USER", "SMTP_PASSWORD", "AWS_BEARER_TOKEN_BEDROCK",
              "WHATSAPP_API_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "FIREBASE_CREDENTIALS_PATH"):
     setattr(settings, _key, "")
 

@@ -66,7 +66,7 @@ def _image_message(prompt_text: str, image_b64: str, media_type: str, system: st
 
 
 async def extract_product_label(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
-    """Module 2 - Proactive & Just-in-Time Cataloging: uses NVIDIA NIM
+    """Module 2 - Proactive & Just-in-Time Cataloging: uses the Bedrock vision model (VISION_MODEL)
     to read a product package photo into structured fields."""
     prompt = load_prompt("label")
     image_b64, opt_media = _prepare_image_payload(image_bytes, media_type)
@@ -75,7 +75,7 @@ async def extract_product_label(image_bytes: bytes, media_type: str = "image/jpe
         prompt=prompt,
         messages=_image_message(prompt.text, image_b64, opt_media),
         schema=schemas.LabelOut,
-        model=settings.NVIDIA_VISION_MODEL,
+        model=settings.VISION_MODEL,
         max_tokens=300,
         timeout=_VISION_TIMEOUT,
         temperature=0.1,
@@ -88,7 +88,7 @@ async def extract_product_label(image_bytes: bytes, media_type: str = "image/jpe
 
 
 async def extract_shop_banner(image_bytes: bytes, media_type: str = "image/jpeg") -> dict:
-    """Module 1 Extension: uses NVIDIA NIM (meta/llama-3.2-11b-vision-instruct) to read a physical
+    """Module 1 Extension: uses the Bedrock vision model (VISION_MODEL) to read a physical
     shop banner photo into structured lead/prospect fields during field sales onboarding."""
     prompt = load_prompt("banner")
     system = load_prompt("banner_system").text
@@ -98,7 +98,7 @@ async def extract_shop_banner(image_bytes: bytes, media_type: str = "image/jpeg"
         prompt=prompt,
         messages=_image_message(prompt.text, image_b64, opt_media, system=system),
         schema=schemas.ShopDetailsOut,
-        model=settings.NVIDIA_VISION_MODEL,
+        model=settings.VISION_MODEL,
         max_tokens=350,
         timeout=_VISION_TIMEOUT,
         temperature=0.1,

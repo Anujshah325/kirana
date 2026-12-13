@@ -1,18 +1,19 @@
 """The shared AI layer: structured output with one repair retry, call
 records, versioned prompts, and how voice orders keep their transcript.
-A scripted fake replaces the NVIDIA client, so nothing here is networked."""
+A scripted fake replaces the Bedrock client, so nothing here is networked."""
 import json
 from types import SimpleNamespace
 
 import pytest
 
 from app.ai import client as ai_client
-from app.ai import schemas
+from app.ai import schemas, structured
 from app.ai.prompts import load_prompt
-from app.ai.structured import AIUnavailable, complete_json, mask_numbers
+from app.ai.structured import SPEECH_NOT_SET_UP, AIUnavailable, complete_json, mask_numbers
 from app.core.config import settings
 from app.models.ai_call import AICall
 from app.models.order import Order
+from app.services import speech_service
 from app.services.speech_service import (
     parse_order_from_transcript, parse_voice_sale_log, transcribe_audio,
 )
@@ -21,7 +22,7 @@ from tests.conftest import auth, register_and_login, tiny_png
 
 
 class FakeNIM:
-    """Scripted stand-in for the NVIDIA client. Each script entry is the
+    """Scripted stand-in for the Bedrock client. Each script entry is the
     reply text (str) or an exception to raise."""
 
     def __init__(self, replies=(), transcript="2 packet Parle-G"):
@@ -51,9 +52,25 @@ class FakeNIM:
 
 @pytest.fixture
 def nim(monkeypatch):
+    """Fakes the Bedrock client. Bedrock has no speech model, so the
+    `transcript` stands in for a speech service added later: it lets the
+    API tests cover what happens after speech-to-text."""
     def install(*replies, transcript="2 packet Parle-G"):
         fake = FakeNIM(replies, transcript)
         monkeypatch.setattr(ai_client, "get_client", lambda: fake)
+
+        async def fake_speech(audio_bytes, filename, fail_message):
+            fake.audio_calls.append({"filename": filename})
+            ok = not isinstance(fake.transcript, Exception)
+            await structured._record(
+                feature="transcribe", model="fake-speech", prompt_version=None,
+                input_ref=structured.bytes_ref(audio_bytes), raw_output=fake.transcript if ok else None,
+                parsed_output=None, parse_ok=ok, error=None if ok else str(fake.transcript), latency_ms=1,
+            )
+            if not ok:
+                raise AIUnavailable(fail_message, cause=str(fake.transcript))
+            return fake.transcript
+        monkeypatch.setattr(speech_service, "transcribe", fake_speech)
         return fake
     return install
 
@@ -89,7 +106,7 @@ async def test_valid_reply_is_parsed_and_recorded(nim):
     items = await parse_order_from_transcript("2 packet Parle-G")
     assert items == [{"requested_name": "Parle-G", "quantity": 2}]
     call = fake.chat_calls[0]
-    assert call["temperature"] == 0.0 and call["model"] == settings.NVIDIA_LLM_MODEL
+    assert call["temperature"] == 0.0 and call["model"] == settings.BEDROCK_MODEL
 
     rows = await AICall.find().to_list()
     assert len(rows) == 1
@@ -136,7 +153,7 @@ async def test_provider_error_is_recorded_and_not_retried_by_us(nim):
 
 async def test_unconfigured_key_is_recorded_as_a_failure():
     with pytest.raises(AIUnavailable):
-        await parse_order_from_transcript("x")  # NVIDIA_API_KEY is blank in tests
+        await parse_order_from_transcript("x")  # AWS_BEARER_TOKEN_BEDROCK is blank in tests
     assert "not configured" in (await AICall.find_one()).error
 
 
@@ -185,27 +202,58 @@ async def test_tolerated_reply_shapes_for_voice_orders(nim, reply):
     assert items[0]["requested_name"] == "sugar"
 
 
-async def test_guided_json_is_only_sent_when_enabled(nim, monkeypatch):
-    fake = nim(ORDER_JSON, ORDER_JSON)
+async def test_text_calls_use_the_bedrock_model_and_no_provider_extras(nim):
+    fake = nim(ORDER_JSON)
     await parse_order_from_transcript("x")
-    assert "extra_body" not in fake.chat_calls[0]
-    monkeypatch.setattr(settings, "NVIDIA_GUIDED_JSON", True)
-    await parse_order_from_transcript("x")
-    assert "guided_json" in fake.chat_calls[1]["extra_body"]["nvext"]
+    call = fake.chat_calls[0]
+    assert call["model"] == settings.BEDROCK_MODEL == "nvidia.nemotron-super-3-120b"
+    assert "extra_body" not in call  # no NVIDIA-only options sent to Bedrock
 
 
-async def test_audio_is_transcribed_and_only_a_hash_is_kept(nim):
-    fake = nim()
-    text = await transcribe_audio(b"RIFF....fake-audio", "audio.webm")
-    assert text == "2 packet Parle-G"
-    assert fake.audio_calls[0]["temperature"] == 0
+async def test_image_calls_use_the_vision_model(nim):
+    fake = nim(json.dumps({"product_name": "Salt", "confidence": 0.8}))
+    await extract_product_label(tiny_png(), "image/png")
+    assert fake.chat_calls[0]["model"] == settings.VISION_MODEL == "moonshotai.kimi-k2.5"
+
+
+async def test_voice_upload_is_refused_clearly_and_only_a_hash_is_kept():
+    # Bedrock has no speech model: no made-up transcript, a clear message instead.
+    with pytest.raises(AIUnavailable) as err:
+        await transcribe_audio(b"RIFF....fake-audio", "audio.webm")
+    assert err.value.status_code == 502 and err.value.detail == SPEECH_NOT_SET_UP
     row = await AICall.find_one()
-    assert row.feature == "transcribe" and row.input_ref["bytes"] == 18 and len(row.input_ref["sha256"]) == 64
-    assert row.input_ref["ext"] == "webm"
+    assert row.feature == "transcribe" and row.parse_ok is False and row.model == "none"
+    assert row.input_ref["bytes"] == 18 and len(row.input_ref["sha256"]) == 64 and row.input_ref["ext"] == "webm"
     assert "fake-audio" not in json.dumps(row.input_ref)
 
 
-async def test_transcription_failure_is_a_502_never_made_up_text(nim):
+def test_bedrock_client_uses_the_key_and_region(monkeypatch):
+    monkeypatch.setattr(ai_client, "_client", None)
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "")
+    with pytest.raises(RuntimeError, match="AWS_BEARER_TOKEN_BEDROCK"):
+        ai_client.get_client()
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "test-key-not-real")
+    monkeypatch.setattr(settings, "AWS_REGION", "ap-south-1")
+    monkeypatch.setattr(settings, "BEDROCK_BASE_URL", "")
+    first = ai_client.get_client()
+    assert str(first.base_url).rstrip("/") == "https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1"
+    assert first.api_key == "test-key-not-real" and ai_client.get_client() is first
+    monkeypatch.setattr(settings, "AWS_REGION", "us-east-1")  # region change -> new client
+    second = ai_client.get_client()
+    assert second is not first and "us-east-1" in str(second.base_url)
+    monkeypatch.setattr(settings, "AWS_BEARER_TOKEN_BEDROCK", "rotated-key")  # rotated key -> new client
+    assert ai_client.get_client().api_key == "rotated-key"
+
+
+def test_only_bedrock_is_accepted_as_provider():
+    from pydantic import ValidationError
+    from app.core.config import Settings
+    with pytest.raises(ValidationError):
+        Settings(LLM_PROVIDER="nvidia", DEBUG=True, _env_file=None)
+    assert Settings(LLM_PROVIDER="bedrock", DEBUG=True, _env_file=None).LLM_PROVIDER == "bedrock"
+
+
+async def test_speech_service_failure_is_a_502_never_made_up_text(nim):
     nim(transcript=ConnectionError("down"))
     with pytest.raises(AIUnavailable):
         await transcribe_audio(b"x", "audio.wav")
@@ -306,5 +354,6 @@ async def test_failed_voice_order_still_returns_502_and_creates_no_order(client,
     buyer = await register_and_login(client, "+919000000505", "buyer")
     response = await _voice_order(client, buyer, seller_shop["id"])
     assert response.status_code == 502
+    assert response.json()["detail"] == SPEECH_NOT_SET_UP
     assert await Order.find().count() == 0
     assert (await AICall.find_one(AICall.feature == "transcribe")).parse_ok is False

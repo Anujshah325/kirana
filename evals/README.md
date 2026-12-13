@@ -29,7 +29,7 @@ uv run python -m evals.check --data-dir evals/examples --no-consent
 uv run python -m evals.run --feature voice_order --split dev --data-dir evals/examples --mode text
 ```
 
-This needs `NVIDIA_API_KEY` in `.env` (never printed) and runs the 10 synthetic example sentences
+This needs `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) in `.env` (never printed) and runs the 10 synthetic example sentences
 through the real parsing model. The examples are **only to see the tools work**: they were
 written by hand, so never quote their numbers as results. Reports whose label starts with
 `smoke-synthetic` come from them and are not results.
@@ -47,7 +47,7 @@ Targets per feature (half in `dev`, half in `test`), with who/what must be cover
 | Shop banner (`banner`) | 40 photos | Hindi/English/regional script, GSTIN visible and not visible |
 | Handwritten bill (`bill`) | 30 photos | real kirana bill pads |
 
-Speech-to-text (`stt`) needs no data of its own: it reuses every voice recording above.
+Speech-to-text (`stt`) needs no data of its own: it reuses every voice recording above. Bedrock has no speech model yet, so run voice features with `--mode text` (parsing only) until a speech service is added.
 
 **Rules that keep the numbers honest**
 
@@ -114,7 +114,7 @@ beside it (`images/…`, `audio/…`). Fields per feature:
   product decision for a later phase).
 - **Brand only if said:** "Parle-G", not "Parle-G biscuit 100 g", unless the speaker said it.
 - **Transcript:** exactly what was said, no corrections. Add `transcript_devanagari` for Hindi
-  speech: Whisper may answer in either script and the scorer picks the matching one.
+  speech: a speech service may answer in either script and the scorer picks the matching one.
 - **Missing values:** `null` when the speaker did not say it (never guess).
 - **Photos:** copy text exactly as printed; `null` if not visible. Ambiguous? Drop the photo,
   don't guess.
@@ -166,7 +166,7 @@ before large-scale collection):
 
 > **Voice and photo sample consent.** I agree that my voice recording(s) / photo(s) may be used
 > by **\<your business name\>** only to test and improve the ordering and cataloguing features of
-> the Priceback app. The files will be processed by an AI service (NVIDIA API) to measure accuracy,
+> the Priceback app. The files will be processed by an AI service (Amazon Bedrock) to measure accuracy,
 > stored on **\<where\>** with limited access, and not sold or shared for any other purpose.
 > I can ask for my samples to be deleted at any time by contacting **\<contact\>**. I am
 > participating voluntarily.

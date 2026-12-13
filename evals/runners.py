@@ -14,9 +14,9 @@ from evals import cache, dataset
 PROMPT = {"voice_order": "voice_order", "voice_log": "voice_log", "voice_sale": "voice_sale",
           "label": "label", "banner": "banner", "bill": "bill"}
 MODEL = {
-    "voice_order": lambda: settings.NVIDIA_LLM_MODEL, "voice_log": lambda: settings.NVIDIA_LLM_MODEL,
-    "voice_sale": lambda: settings.NVIDIA_LLM_MODEL, "label": lambda: settings.NVIDIA_VISION_MODEL,
-    "banner": lambda: settings.NVIDIA_VISION_MODEL, "bill": lambda: settings.NVIDIA_VISION_MODEL,
+    "voice_order": lambda: settings.BEDROCK_MODEL, "voice_log": lambda: settings.BEDROCK_MODEL,
+    "voice_sale": lambda: settings.BEDROCK_MODEL, "label": lambda: settings.VISION_MODEL,
+    "banner": lambda: settings.VISION_MODEL, "bill": lambda: settings.VISION_MODEL,
 }
 
 
@@ -50,7 +50,7 @@ async def transcript_for(sample: dataset.Sample, use_audio: bool, use_cache: boo
         return sample.label["transcript"]
     path = sample.file
     return await _cached(
-        use_cache, timing, ["stt", cache.file_hash(path), settings.NVIDIA_TRANSCRIBE_MODEL],
+        use_cache, timing, ["stt", cache.file_hash(path), "none"],
         lambda: speech_service.transcribe_audio(path.read_bytes(), filename=f"audio{path.suffix}"),
     )
 
@@ -65,7 +65,7 @@ async def run_sample(feature: str, sample: dataset.Sample, mode: str, use_cache:
             out = {"transcript": await transcript_for(sample, True, use_cache, timing)}
         elif feature in ("voice_order", "voice_log", "voice_sale"):
             transcript = await transcript_for(sample, use_audio, use_cache, timing)
-            ident = [feature, transcript, MODEL[feature](), load_prompt(PROMPT[feature]).id, settings.NVIDIA_GUIDED_JSON]
+            ident = [feature, transcript, MODEL[feature](), load_prompt(PROMPT[feature]).id]
             call = {
                 "voice_order": lambda: speech_service.parse_order_from_transcript(transcript),
                 "voice_log": lambda: speech_service.parse_voice_log(transcript),

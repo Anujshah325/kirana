@@ -1,20 +1,19 @@
-"""Check that the three configured AI models still answer.
+"""Check that the configured Amazon Bedrock models still answer.
 
-    uv run python -m evals.probe              # the 3 models in .env / defaults
-    uv run python -m evals.probe --list       # also list every model your key can see
+    uv run python -m evals.probe              # BEDROCK_MODEL and VISION_MODEL from .env / defaults
+    uv run python -m evals.probe --list       # also try to list the models your key can see
 
-Providers retire models (the original Llama 3.1 8B / Llama 3.2 Vision defaults were
-retired in 2026, which silently broke every AI feature). Run this after changing
-keys or models and now and then; exit code 1 if any model is unavailable.
-Listing a model does NOT mean it works for your account, so each is called once."""
+Providers retire models (the original NVIDIA defaults were retired in 2026, which
+silently broke every AI feature; Kimi K2.5 on Bedrock is "Legacy" with an end-of-life
+date of 2027-04-25). Run this after changing keys, region or models and now and then;
+exit code 1 if any model is unavailable. Each model is called once with a tiny request.
+There is no speech check: Bedrock has no speech-to-text model."""
 import argparse
 import asyncio
 import base64
 import io
-import struct
 import sys
 import time
-import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -31,25 +30,13 @@ def _png() -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def _silent_wav() -> io.BytesIO:
-    out = io.BytesIO()
-    with wave.open(out, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(16000)
-        w.writeframes(struct.pack("<h", 0) * 16000)
-    out.seek(0)
-    out.name = "probe.wav"
-    return out
-
-
 def _why(exc: Exception) -> str:
     body = getattr(exc, "body", None)
-    detail = body.get("detail") if isinstance(body, dict) else None
+    detail = (body.get("detail") or body.get("message")) if isinstance(body, dict) else None
     return f"{type(exc).__name__} {getattr(exc, 'status_code', '')} {detail or exc}"[:200]
 
 
-async def check(client, label: str, model: str, call) -> bool:
+async def check(label: str, model: str, call) -> bool:
     started = time.perf_counter()
     try:
         await call()
@@ -61,23 +48,26 @@ async def check(client, label: str, model: str, call) -> bool:
 
 
 async def main(list_models: bool) -> int:
-    if not settings.NVIDIA_API_KEY:
-        print("NVIDIA_API_KEY is not set in .env")
+    if not settings.AWS_BEARER_TOKEN_BEDROCK:
+        print("AWS_BEARER_TOKEN_BEDROCK is not set in .env")
         return 2
-    client = AsyncOpenAI(base_url=settings.NVIDIA_BASE_URL, api_key=settings.NVIDIA_API_KEY, max_retries=0, timeout=60)
+    print(f"Amazon Bedrock, region {settings.AWS_REGION}: {settings.bedrock_base_url()}")
+    client = AsyncOpenAI(base_url=settings.bedrock_base_url(), api_key=settings.AWS_BEARER_TOKEN_BEDROCK,
+                         max_retries=0, timeout=60)
     if list_models:
-        ids = sorted(m.id for m in (await client.models.list()).data)
-        print(f"{len(ids)} models listed for this key:\n  " + "\n  ".join(ids) + "\n")
-    text = lambda: client.chat.completions.create(model=settings.NVIDIA_LLM_MODEL, max_tokens=5,
+        try:
+            ids = sorted(m.id for m in (await client.models.list()).data)
+            print(f"{len(ids)} models listed for this key:\n  " + "\n  ".join(ids) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Could not list models here ({_why(exc)}). See the Bedrock console instead.\n")
+    text = lambda: client.chat.completions.create(model=settings.BEDROCK_MODEL, max_tokens=50,
                                                   messages=[{"role": "user", "content": "hi"}])
-    vision = lambda: client.chat.completions.create(model=settings.NVIDIA_VISION_MODEL, max_tokens=5, messages=[{
+    vision = lambda: client.chat.completions.create(model=settings.VISION_MODEL, max_tokens=50, messages=[{
         "role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_png()}"}},
                                     {"type": "text", "text": "colour?"}]}])
-    speech = lambda: client.audio.transcriptions.create(model=settings.NVIDIA_TRANSCRIBE_MODEL, file=_silent_wav())
     results = [
-        await check(client, "text", settings.NVIDIA_LLM_MODEL, text),
-        await check(client, "vision", settings.NVIDIA_VISION_MODEL, vision),
-        await check(client, "speech", settings.NVIDIA_TRANSCRIBE_MODEL, speech),
+        await check("text", settings.BEDROCK_MODEL, text),
+        await check("vision", settings.VISION_MODEL, vision),
     ]
     return 0 if all(results) else 1
 
