@@ -50,6 +50,9 @@ def _offline_settings(monkeypatch, tmp_path):
         "FIREBASE_CREDENTIALS_PATH": "",
         "RAZORPAY_WEBHOOK_SECRET": "test-webhook-secret",
         "MEDIA_ROOT": str(tmp_path / "media"),
+        # Most tests cover both delivery channels; tests/test_otp_delivery.py
+        # covers the email-only mode (the default).
+        "OTP_DELIVERY": "email_or_sms",
     }
     for key, value in overrides.items():
         monkeypatch.setattr(settings, key, value)

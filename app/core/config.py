@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     OTP_RESEND_COOLDOWN_SECONDS: int = 30
     # A code with at least this long left is re-sent instead of replaced.
     OTP_REUSE_MIN_REMAINING_SECONDS: int = 60
+    # How login codes are delivered:
+    #   "email"        - by email only; every login must give an email (use
+    #                    this while no SMS provider is set up)
+    #   "email_or_sms" - by email when the account has one, otherwise by SMS
+    #                    (needs FAST2SMS_API_KEY)
+    OTP_DELIVERY: Literal["email", "email_or_sms"] = "email"
 
     # Admin dashboard (/admin in the web app). Comma-separated phone
     # numbers allowed to sign in as admin, e.g. "+919876543210,+919812345678"

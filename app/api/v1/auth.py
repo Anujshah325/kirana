@@ -11,6 +11,10 @@ from app.workers.reconciliation_tasks import _reconcile
 
 router = APIRouter()
 
+EMAIL_REQUIRED = "Enter your email address to receive your login code."
+NO_EMAIL_ON_FILE = ("This account has no email address for login codes. "
+                    "Please contact support to add one.")
+
 
 @router.post("/otp/request")
 async def request_otp_endpoint(payload: OTPRequest, request: Request):
@@ -25,13 +29,20 @@ async def request_otp_endpoint(payload: OTPRequest, request: Request):
     # to make accounts or to probe which numbers are admins' (same reply).
     if payload.role == UserRole.ADMIN and payload.phone_number not in settings.admin_phone_set():
         raise HTTPException(status_code=403, detail="This number doesn't have admin access.")
+    email_only = settings.OTP_DELIVERY == "email"
+    # Also before anything is created: without an email the code can't be
+    # delivered, and a stub account would be left behind.
+    if email_only and not payload.email:
+        raise HTTPException(status_code=422, detail=EMAIL_REQUIRED)
     user = await User.find_one(User.phone_number == payload.phone_number)
     if user is not None and user.is_blocked:
         raise HTTPException(status_code=403, detail=BLOCKED_MESSAGE)
+    created_now = False
     if user is None:
         try:
             user = User(phone_number=payload.phone_number, email=payload.email, role=payload.role)
             await user.insert()
+            created_now = True
         except DuplicateKeyError:
             # A simultaneous first request for this number created it a
             # moment ago (phone_number is unique): use that account.
@@ -62,8 +73,15 @@ async def request_otp_endpoint(payload: OTPRequest, request: Request):
         await user.save()
 
     target_email = user.email
+    if email_only and not target_email:
+        # A verified account from before email was required: the typed email
+        # can't be attached here (see above), and there is no SMS.
+        raise HTTPException(status_code=409, detail=NO_EMAIL_ON_FILE)
     sent = await request_otp(payload.phone_number, target_email, ip=rate_limit.client_ip(request))
     if not sent:
+        if created_now and not user.is_verified:
+            # Nothing was delivered: don't keep an empty account for it.
+            await user.delete()
         raise HTTPException(status_code=502, detail="Failed to send OTP — please try again")
     # Tell the app where the code actually went (masked): for an existing
     # account it's the email on file, not necessarily the one just typed.
