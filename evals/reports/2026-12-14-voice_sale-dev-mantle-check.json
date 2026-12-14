@@ -1,0 +1,133 @@
+{
+ "feature": "voice_sale",
+ "split": "dev",
+ "label": "mantle-check",
+ "when": "2026-12-14 16:55",
+ "code": "837b54d (+uncommitted changes)",
+ "versions": {
+  "speech_model": "none (no speech service)",
+  "text_model": "nvidia.nemotron-super-3-120b",
+  "prompt": "voice_sale.v1"
+ },
+ "n": 4,
+ "failures": 0,
+ "summary": {
+  "amount_exact": 1.0,
+  "name_match": 1.0,
+  "phone_exact": 1.0
+ },
+ "latency_ms": {
+  "p50": 880,
+  "p95": 2257
+ },
+ "samples": [
+  {
+   "id": "ex-vs-01",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 2257,
+   "output": {
+    "counterparty_phone": "9876543210",
+    "counterparty_name": "Rahul",
+    "amount": 450.0,
+    "description": "groceries",
+    "transcript": "Rahul phone number 9876543210 bought groceries for 450 rupees"
+   },
+   "score": {
+    "metrics": {
+     "phone_exact": 1.0,
+     "amount_exact": 1.0,
+     "name_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected 9876543210 / Rahul / 450; got 9876543210 / Rahul / 450.0"
+   }
+  },
+  {
+   "id": "ex-vs-02",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 2084,
+   "output": {
+    "counterparty_phone": "9123456780",
+    "counterparty_name": "Vijay",
+    "amount": 120.0,
+    "description": "2 packet milk",
+    "transcript": "Vijay ne 2 packet milk liya 9123456780 amount 120 rupees"
+   },
+   "score": {
+    "metrics": {
+     "phone_exact": 1.0,
+     "amount_exact": 1.0,
+     "name_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected 9123456780 / Vijay / 120; got 9123456780 / Vijay / 120.0"
+   }
+  },
+  {
+   "id": "ex-vs-03",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 880,
+   "output": {
+    "counterparty_phone": null,
+    "counterparty_name": "Anuj",
+    "amount": 75.0,
+    "description": "biscuits",
+    "transcript": "sold biscuits to Anuj for 75 rupees"
+   },
+   "score": {
+    "metrics": {
+     "phone_exact": 1.0,
+     "amount_exact": 1.0,
+     "name_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected None / Anuj / 75; got None / Anuj / 75.0"
+   }
+  },
+  {
+   "id": "ex-vs-04",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 742,
+   "output": {
+    "counterparty_phone": "9988776655",
+    "counterparty_name": null,
+    "amount": 310.0,
+    "description": "sugar and tea",
+    "transcript": "customer 9988776655 bought sugar and tea for 310"
+   },
+   "score": {
+    "metrics": {
+     "phone_exact": 1.0,
+     "amount_exact": 1.0,
+     "name_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected 9988776655 / None / 310; got 9988776655 / None / 310.0"
+   }
+  }
+ ]
+}

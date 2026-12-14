@@ -1,0 +1,155 @@
+{
+ "feature": "voice_log",
+ "split": "dev",
+ "label": "mantle-check",
+ "when": "2026-12-14 16:55",
+ "code": "837b54d (+uncommitted changes)",
+ "versions": {
+  "speech_model": "none (no speech service)",
+  "text_model": "nvidia.nemotron-super-3-120b",
+  "prompt": "voice_log.v1"
+ },
+ "n": 5,
+ "failures": 0,
+ "summary": {
+  "amount_exact": 1.0,
+  "category_match": 1.0
+ },
+ "latency_ms": {
+  "p50": 994,
+  "p95": 2333
+ },
+ "samples": [
+  {
+   "id": "ex-vl-01",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 2193,
+   "output": {
+    "amount": 120.0,
+    "category": "groceries",
+    "description": "I spent 120 rupees on vegetables",
+    "confidence": 0.95,
+    "transcript": "I spent 120 rupees on vegetables"
+   },
+   "score": {
+    "metrics": {
+     "amount_exact": 1.0,
+     "category_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected amount 120, got 120.0 (groceries)"
+   }
+  },
+  {
+   "id": "ex-vl-02",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 2333,
+   "output": {
+    "amount": 85.0,
+    "category": "groceries",
+    "description": "sabzi pe 85 rupaye kharch kiye",
+    "confidence": 0.95,
+    "transcript": "sabzi pe 85 rupaye kharch kiye"
+   },
+   "score": {
+    "metrics": {
+     "amount_exact": 1.0,
+     "category_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected amount 85, got 85.0 (groceries)"
+   }
+  },
+  {
+   "id": "ex-vl-03",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish",
+    "hindi_numbers"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 897,
+   "output": {
+    "amount": 250.0,
+    "category": "transport",
+    "description": "auto ka kiraya",
+    "confidence": 0.95,
+    "transcript": "auto ka kiraya do sau pachas rupaye"
+   },
+   "score": {
+    "metrics": {
+     "amount_exact": 1.0,
+     "category_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected amount 250, got 250.0 (transport)"
+   }
+  },
+  {
+   "id": "ex-vl-04",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "english"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 994,
+   "output": {
+    "amount": 1200.0,
+    "category": "utilities",
+    "description": "electricity bill",
+    "confidence": 0.95,
+    "transcript": "paid 1200 rupees electricity bill"
+   },
+   "score": {
+    "metrics": {
+     "amount_exact": 1.0,
+     "category_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected amount 1200, got 1200.0 (utilities)"
+   }
+  },
+  {
+   "id": "ex-vl-05",
+   "tags": [
+    "synthetic",
+    "text-only",
+    "hinglish"
+   ],
+   "error": null,
+   "cached": false,
+   "latency_ms": 870,
+   "output": {
+    "amount": 60.0,
+    "category": "groceries",
+    "description": "doodh ke liye",
+    "confidence": 0.95,
+    "transcript": "doodh ke liye 60 rupaye"
+   },
+   "score": {
+    "metrics": {
+     "amount_exact": 1.0,
+     "category_match": 1.0
+    },
+    "counts": {},
+    "detail": "expected amount 60, got 60.0 (groceries)"
+   }
+  }
+ ]
+}
