@@ -3,6 +3,9 @@
 #
 #   cd deploy && API_DOMAIN=13-55-169-179.sslip.io docker compose up -d --build
 #
+# The same address also serves the website: build kirana-web with
+# VITE_API_BASE_URL=https://<API_DOMAIN>/api/v1 and copy dist/ into deploy/web/.
+#
 # API_DOMAIN can be any name pointing at the server; <ip-with-dashes>.sslip.io
 # works without buying a domain. Ports 80 and 443 must be open.
 services:
@@ -33,6 +36,7 @@ services:
       API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN, e.g. 13-55-169-179.sslip.io}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro         # built website (see Caddyfile)
       - caddy_data:/data          # HTTPS certificates
       - caddy_config:/config
 

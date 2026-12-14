@@ -58,3 +58,6 @@ docker-compose.override.yml
 # Reports (numbers only) and the synthetic examples ARE committed.
 evals/data/
 evals/.cache/
+
+# Built website copied onto the demo server
+deploy/web/

@@ -3,5 +3,20 @@
 	request_body {
 		max_size 20MB
 	}
-	reverse_proxy api:8000
+
+	# Backend: API, uploaded photos, health check, API docs.
+	@api path /api/* /media/* /health /docs /docs/* /redoc /openapi.json
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	# Everything else: the website (built kirana-web copied to deploy/web).
+	# Unknown paths fall back to index.html so app links like /admin work.
+	handle {
+		root * /srv/web
+		@sw path /sw.js /registerSW.js /index.html /manifest.webmanifest
+		header @sw Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
 }
