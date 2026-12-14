@@ -4,7 +4,10 @@
 # One-time setup (GitHub repo -> Settings -> Secrets and variables -> Actions):
 #   secret  DEPLOY_SSH_KEY  private key whose public half is in the server's
 #                           ~ubuntu/.ssh/authorized_keys (not the personal .pem)
-# Without the secret the tests still run and the deploy step is skipped.
+#   secret  BACKEND_ENV     optional: full contents of the backend .env; each
+#                           deploy writes it to the server (else the server's
+#                           existing .env is kept)
+# Without DEPLOY_SSH_KEY the tests still run and the deploy step is skipped.
 name: Backend CI/CD
 
 on:
@@ -69,13 +72,23 @@ jobs:
         if: steps.key.outputs.ok == 'true'
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          # Optional: the whole backend .env. When set, it replaces the server's
+          # .env (previous copy kept as .env.previous); when empty, the server's
+          # .env is left as it is.
+          BACKEND_ENV: ${{ secrets.BACKEND_ENV }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$SERVER_HOST_KEY" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$SERVER_USER@$SERVER_HOST" \
-            "cd ~/kirana && git fetch --quiet origin main && git merge --ff-only --quiet ${GITHUB_SHA} && bash deploy/deploy-api.sh ${GITHUB_SHA}"
+          SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes $SERVER_USER@$SERVER_HOST"
+          if [ -n "$BACKEND_ENV" ]; then
+            printf '%s\n' "$BACKEND_ENV" | tr -d '\r' | $SSH 'set -e; umask 077; cd ~/kirana
+              cat > .env.new; grep -q "^JWT_SECRET_KEY=" .env.new && grep -q "^MONGODB_URL=" .env.new
+              if [ -f .env ]; then cp -p .env .env.previous; fi; mv .env.new .env; echo ".env updated from the BACKEND_ENV secret"'
+          else
+            echo "BACKEND_ENV secret not set; keeping the .env already on the server"
+          fi
+          $SSH "cd ~/kirana && git fetch --quiet origin main && git merge --ff-only --quiet ${GITHUB_SHA} && bash deploy/deploy-api.sh ${GITHUB_SHA}"
       - name: Smoke test from outside
         if: steps.key.outputs.ok == 'true'
         run: |
