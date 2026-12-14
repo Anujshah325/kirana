@@ -39,7 +39,11 @@ jobs:
           pip install -r requirements.txt
           pip install "pytest>=8.3.3" "pytest-asyncio>=0.24.0" "mongomock-motor>=0.0.34"
       - name: Tests (in-memory database, no real AI/SMS/email)
-        run: python -m pytest -q -p no:cacheprovider
+        # There is no .env in CI; the app refuses to start without a strong
+        # JWT secret, so the run gets a throwaway random one.
+        run: |
+          export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          python -m pytest -q -p no:cacheprovider
       - name: Docker image builds
         run: docker build -q -t kirana-api-ci .
 
