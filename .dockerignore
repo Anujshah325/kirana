@@ -1,0 +1,13 @@
+# Never bake secrets or local data into the image; .env is passed at runtime.
+.env
+.env.*
+!.env.example
+*.pem
+.git
+.venv
+venv
+media
+evals/.cache
+evals/reports
+**/__pycache__
+.pytest_cache

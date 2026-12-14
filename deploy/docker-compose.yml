@@ -1,0 +1,42 @@
+# Demo deployment on one small EC2 server: the API behind Caddy (automatic HTTPS).
+# MongoDB is Atlas (MONGODB_URL in ../.env), so there is no database container.
+#
+#   cd deploy && API_DOMAIN=13-55-169-179.sslip.io docker compose up -d --build
+#
+# API_DOMAIN can be any name pointing at the server; <ip-with-dashes>.sslip.io
+# works without buying a domain. Ports 80 and 443 must be open.
+services:
+  api:
+    build: ..
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      # Only Caddy can reach the API (no published port), so the client IP it
+      # forwards in X-Forwarded-For is trusted for per-IP rate limits.
+      TRUST_PROXY_HEADERS: "true"
+      MEDIA_ROOT: /app/media
+    volumes:
+      - media:/app/media          # uploaded photos survive rebuilds
+    expose:
+      - "8000"
+    mem_limit: 700m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN, e.g. 13-55-169-179.sslip.io}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data          # HTTPS certificates
+      - caddy_config:/config
+
+volumes:
+  media:
+  caddy_data:
+  caddy_config:
