@@ -1,0 +1,84 @@
+# Backend CI/CD: every push and pull request runs the tests; a push to main
+# that passes them is deployed to the demo server (AWS EC2, Sydney).
+#
+# One-time setup (GitHub repo -> Settings -> Secrets and variables -> Actions):
+#   secret  DEPLOY_SSH_KEY  private key whose public half is in the server's
+#                           ~ubuntu/.ssh/authorized_keys (not the personal .pem)
+# Without the secret the tests still run and the deploy step is skipped.
+name: Backend CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: backend-deploy-${{ github.ref }}
+  cancel-in-progress: false   # never cut a deploy off halfway
+
+env:
+  SERVER_HOST: 13.55.169.179
+  SERVER_USER: ubuntu
+  # Pinned host key (checked at first login): CI refuses to deploy to any other machine.
+  SERVER_HOST_KEY: "13.55.169.179 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHB9J33P3XYtJ4i1AicuQxVJOzzly/3x9lhFJiGvDr4i"
+  PUBLIC_URL: https://13-55-169-179.sslip.io
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install "pytest>=8.3.3" "pytest-asyncio>=0.24.0" "mongomock-motor>=0.0.34"
+      - name: Tests (in-memory database, no real AI/SMS/email)
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Docker image builds
+        run: docker build -q -t kirana-api-ci .
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: demo
+    steps:
+      - name: Check the deploy key is set
+        id: key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::DEPLOY_SSH_KEY secret is not set; skipping deploy."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy to the server
+        if: steps.key.outputs.ok == 'true'
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SERVER_HOST_KEY" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$SERVER_USER@$SERVER_HOST" \
+            "cd ~/kirana && git fetch --quiet origin main && git merge --ff-only --quiet ${GITHUB_SHA} && bash deploy/deploy-api.sh ${GITHUB_SHA}"
+      - name: Smoke test from outside
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          curl -fsS -m 20 "$PUBLIC_URL/health"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$PUBLIC_URL/api/v1/admin/overview")
+          test "$code" = "401" || { echo "admin API should need login, got $code"; exit 1; }
+          echo "live and locked down"
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
