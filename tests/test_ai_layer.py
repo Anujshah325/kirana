@@ -236,7 +236,7 @@ def test_bedrock_client_uses_the_key_and_region(monkeypatch):
     monkeypatch.setattr(settings, "AWS_REGION", "ap-south-1")
     monkeypatch.setattr(settings, "BEDROCK_BASE_URL", "")
     first = ai_client.get_client()
-    assert str(first.base_url).rstrip("/") == "https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1"
+    assert str(first.base_url).rstrip("/") == "https://bedrock-mantle.ap-south-1.api.aws/v1"
     assert first.api_key == "test-key-not-real" and ai_client.get_client() is first
     monkeypatch.setattr(settings, "AWS_REGION", "us-east-1")  # region change -> new client
     second = ai_client.get_client()

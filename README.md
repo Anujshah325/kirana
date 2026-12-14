@@ -60,7 +60,7 @@ smart-commerce-backend/
 
 ## AI & ML Integrations (Amazon Bedrock)
 
-All AI runs on **Amazon Bedrock** (the only provider), through Bedrock's OpenAI-compatible endpoint in `AWS_REGION` (default `ap-south-1`, Mumbai) with a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`):
+All AI runs on **Amazon Bedrock** (the only provider), through Bedrock's OpenAI-compatible **bedrock-mantle** endpoint (`https://bedrock-mantle.<AWS_REGION>.api.aws/v1`) in `AWS_REGION` (default `ap-south-1`, Mumbai) with a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`):
 
 1. **Vision (`VISION_MODEL`, default `moonshotai.kimi-k2.5`)**:
    - **Store Signboard Scan**: reads storefront banners and visiting cards during onboarding (`POST /api/v1/prospects/scan-banner`) to extract Shop Name, GSTIN and Address.

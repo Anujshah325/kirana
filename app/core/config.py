@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     AWS_BEARER_TOKEN_BEDROCK: str = ""  # Bedrock API key (never commit it)
     BEDROCK_MODEL: str = "nvidia.nemotron-super-3-120b"  # text: order + voice-log parsing
     VISION_MODEL: str = "moonshotai.kimi-k2.5"           # images: product label, banner, bill
-    # Blank = https://bedrock-runtime.<AWS_REGION>.amazonaws.com/openai/v1
+    # Blank = https://bedrock-mantle.<AWS_REGION>.api.aws/v1
     BEDROCK_BASE_URL: str = ""
     AI_MAX_RETRIES: int = 1            # network retries by the SDK (timeouts, 429, 5xx)
     AI_CALL_LOGGING: bool = True       # keep an AICall record of every model call
@@ -121,7 +121,7 @@ class Settings(BaseSettings):
         return {n for n in numbers if is_valid_phone(n)}
 
     def bedrock_base_url(self) -> str:
-        return self.BEDROCK_BASE_URL or f"https://bedrock-runtime.{self.AWS_REGION}.amazonaws.com/openai/v1"
+        return self.BEDROCK_BASE_URL or f"https://bedrock-mantle.{self.AWS_REGION}.api.aws/v1"
 
 
 settings = Settings()
